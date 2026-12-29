@@ -142,7 +142,7 @@ async function login() {
 
   try {
     const response = await msalInstance.loginPopup({
-      scopes: ["Files.ReadWrite"]
+      scopes: ["Files.ReadWrite.AppFolder"]
     });
 
     account = response.account;
@@ -249,20 +249,36 @@ async function graphRequest(url, options = {}) {
 ========================================= */
 
 async function ensureFolder() {
-  const folderUrl =
-    GRAPH_BASE +
-    "/me/drive/root:/" +
-    encodeURIComponent(FOLDER_NAME);
+  // Obtém a pasta exclusiva deste aplicativo.
+  const appFolder = await graphRequest(
+    GRAPH_BASE + "/me/drive/special/approot"
+  );
 
-  try {
-    await graphRequest(folderUrl);
+  APP_FOLDER_ID = appFolder.id;
+
+  // Procura a subpasta de gravações.
+  const children = await graphRequest(
+    GRAPH_BASE +
+    "/me/drive/items/" +
+    encodeURIComponent(APP_FOLDER_ID) +
+    "/children"
+  );
+
+  const existing = (children.value || []).find(
+    item => item.name === FOLDER_NAME && item.folder
+  );
+
+  if (existing) {
+    RECORDINGS_FOLDER_ID = existing.id;
     return;
-  } catch (error) {
-    // Se a pasta não existir, será criada abaixo.
   }
 
-  await graphRequest(
-    GRAPH_BASE + "/me/drive/root/children",
+  // Cria a subpasta se ainda não existir.
+  const created = await graphRequest(
+    GRAPH_BASE +
+    "/me/drive/items/" +
+    encodeURIComponent(APP_FOLDER_ID) +
+    "/children",
     {
       method: "POST",
       headers: {
@@ -275,6 +291,8 @@ async function ensureFolder() {
       })
     }
   );
+
+  RECORDINGS_FOLDER_ID = created.id;
 }
 
 /* =========================================
@@ -530,18 +548,14 @@ async function uploadRecording(blob) {
   uploadInProgress = true;
 
   try {
+    await ensureFolder();
+
     const fileName = createFileName(blob.type);
 
-    const folderPath =
-      "/me/drive/root:/" +
-      encodeURIComponent(FOLDER_NAME) +
-      "/" +
-      encodeURIComponent(fileName);
-
     if (blob.size <= 4 * 1024 * 1024) {
-      await uploadSmallFile(blob, folderPath);
+      await uploadSmallFile(blob, fileName);
     } else {
-      await uploadLargeFile(blob, folderPath);
+      await uploadLargeFile(blob, fileName);
     }
 
     setStatus(
@@ -562,20 +576,29 @@ async function uploadRecording(blob) {
   }
 }
 
-async function uploadSmallFile(blob, path) {
+async function uploadSmallFile(blob, fileName) {
+  if (!RECORDINGS_FOLDER_ID) {
+    throw new Error("Pasta de gravações não inicializada.");
+  }
+
   const token = await getAccessToken();
 
-  const response = await fetch(
-    GRAPH_BASE + path + ":/content",
-    {
-      method: "PUT",
-      headers: {
-        Authorization: "Bearer " + token,
-        "Content-Type": blob.type
-      },
-      body: blob
-    }
-  );
+  const url =
+    GRAPH_BASE +
+    "/me/drive/items/" +
+    encodeURIComponent(RECORDINGS_FOLDER_ID) +
+    ":/" +
+    encodeURIComponent(fileName) +
+    ":/content";
+
+  const response = await fetch(url, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": blob.type
+    },
+    body: blob
+  });
 
   if (!response.ok) {
     throw new Error("Erro no upload: " + response.status);
@@ -584,9 +607,18 @@ async function uploadSmallFile(blob, path) {
   return response.json();
 }
 
-async function uploadLargeFile(blob, path) {
+async function uploadLargeFile(blob, fileName) {
+  if (!RECORDINGS_FOLDER_ID) {
+    throw new Error("Pasta de gravações não inicializada.");
+  }
+
   const session = await graphRequest(
-    GRAPH_BASE + path + ":/createUploadSession",
+    GRAPH_BASE +
+    "/me/drive/items/" +
+    encodeURIComponent(RECORDINGS_FOLDER_ID) +
+    ":/" +
+    encodeURIComponent(fileName) +
+    ":/createUploadSession",
     {
       method: "POST",
       headers: {
@@ -601,8 +633,6 @@ async function uploadLargeFile(blob, path) {
   );
 
   const uploadUrl = session.uploadUrl;
-
-  // 5 MiB é múltiplo de 320 KiB.
   const chunkSize = 5 * 1024 * 1024;
 
   let offset = 0;
@@ -647,23 +677,27 @@ async function uploadLargeFile(blob, path) {
 }
 
 /* =========================================
-   LISTAGEM E RETENÇÃO DE 7 DIAS
+   LISTAGEM
 ========================================= */
 
 async function getAllFiles() {
-  const url =
-    GRAPH_BASE +
-    "/me/drive/root:/" +
-    encodeURIComponent(FOLDER_NAME) +
-    ":/children?$top=100";
+  if (!RECORDINGS_FOLDER_ID) {
+    await ensureFolder();
+  }
 
-  let nextUrl = url;
+  let nextUrl =
+    GRAPH_BASE +
+    "/me/drive/items/" +
+    encodeURIComponent(RECORDINGS_FOLDER_ID) +
+    "/children?$top=100";
+
   const files = [];
 
   while (nextUrl) {
     const result = await graphRequest(nextUrl);
 
     files.push(...(result.value || []));
+
     nextUrl = result["@odata.nextLink"] || null;
   }
 
