@@ -4,8 +4,7 @@
 /* =========================================
    CONFIGURAÇÕES
 ========================================= */
-
-const FOLDER_NAME = "WebCam Security";
+const FOLDER_NAME = "Gravacoes";
 
 const VIDEO_WIDTH = 640;
 const VIDEO_HEIGHT = 480;
@@ -16,6 +15,9 @@ const INACTIVITY_SECONDS = 12;
 const MAX_RECORDING_MINUTES = 5;
 
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
+
+let APP_FOLDER_ID = null;
+let RECORDINGS_FOLDER_ID = null;
 
 const $ = (id) => document.getElementById(id);
 
