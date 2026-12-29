@@ -5,80 +5,151 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172033">
-  <meta name="description" content="Monitoramento de ambiente com gravação no OneDrive">
+  <meta name="description" content="Monitoramento de ambiente com detecção de movimento e gravação local">
   <title>WebCam Security</title>
+
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="css/style.css">
-
-  <script src="https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js"></script>
 </head>
 <body>
   <main class="container">
-    <h1>WebCam Security</h1>
-    <button id="installButton" hidden>
+    <header class="topbar">
+      <div>
+        <span class="eyebrow">MONITORAMENTO LOCAL</span>
+        <h1>WebCam Security</h1>
+      </div>
+      <span id="monitorBadge" class="pill">Desligado</span>
+    </header>
+
+    <button id="installButton" class="secondary install-button" hidden>
       📲 Instalar aplicativo
     </button>
 
     <section class="panel">
-      <h2>Conexão com OneDrive</h2>
+      <div class="section-heading">
+        <h2>Câmera</h2>
+        <span class="pill">480p</span>
+      </div>
 
-      <label for="clientId">Application (client) ID</label>
-      <input
-        id="clientId"
-        type="text"
-        placeholder="Cole aqui o Client ID da Microsoft"
-        autocomplete="off"
-      >
+      <div class="preview-wrap">
+        <video id="preview" autoplay muted playsinline></video>
+        <div id="placeholder" class="placeholder">
+          <span class="camera-icon">📷</span>
+          <strong>Câmera desligada</strong>
+          <small>Inicie o monitoramento para ativar a câmera.</small>
+        </div>
+        <div id="motionIndicator" class="motion-indicator">
+          MOVIMENTO DETECTADO
+        </div>
+      </div>
 
-      <button id="saveClientId">Salvar configuração</button>
-      <button id="loginButton">Entrar com Microsoft</button>
-      <button id="logoutButton" disabled>Sair da conta</button>
+      <div class="stats">
+        <div>
+          <small>Estado da câmera</small>
+          <strong id="cameraStatus">Desligada</strong>
+        </div>
+        <div>
+          <small>Detecção</small>
+          <strong id="motionStatus">Inativa</strong>
+        </div>
+        <div>
+          <small>Gravação</small>
+          <strong id="recordingStatus">Parada</strong>
+        </div>
+      </div>
 
-      <p id="accountStatus">OneDrive desconectado.</p>
-    </section>
+      <div class="controls">
+        <button id="startButton" class="primary">
+          Iniciar monitoramento
+        </button>
+        <button id="stopButton" class="secondary" disabled>
+          Parar
+        </button>
+      </div>
 
-    <section class="panel">
-      <h2>Câmera</h2>
-
-      <video
-        id="preview"
-        autoplay
-        muted
-        playsinline
-      ></video>
-
-      <p id="cameraStatus">Câmera desligada.</p>
-      <p id="motionStatus">Detecção de movimento inativa.</p>
-
-      <button id="startButton" disabled>Iniciar monitoramento</button>
-      <button id="stopButton" disabled>Parar monitoramento</button>
-
-      <p>
-        Resolução solicitada: 640 × 480 (480p).
+      <p class="hint">
+        A gravação começa automaticamente quando houver movimento e termina
+        após 5 segundos sem movimento. Os vídeos incluem áudio.
       </p>
-      <p>
-        As gravações incluem áudio e vídeo quando o navegador oferece suporte.
+    </section>
+
+    <section class="panel">
+      <div class="section-heading">
+        <h2>Armazenamento local</h2>
+        <span class="pill">Limite: 10 GB</span>
+      </div>
+
+      <div class="storage-bar">
+        <div id="storageBarFill" class="storage-bar-fill"></div>
+      </div>
+
+      <div class="storage-numbers">
+        <strong id="storageUsed">0 MB utilizados</strong>
+        <span id="storagePercent">0%</span>
+      </div>
+
+      <p id="storageStatus">
+        Preparando armazenamento local...
+      </p>
+
+      <p id="persistenceStatus" class="hint">
+        A persistência do armazenamento será solicitada ao iniciar o monitoramento.
       </p>
     </section>
 
     <section class="panel">
-      <h2>Gravações no OneDrive</h2>
+      <div class="section-heading">
+        <h2>Gravações</h2>
+        <button id="refreshButton" class="small-button">
+          Atualizar
+        </button>
+      </div>
 
-      <button id="refreshButton" disabled>
-        Atualizar gravações
-      </button>
-
-      <p id="storageStatus">Conecte sua conta Microsoft para consultar os vídeos.</p>
-      <ul id="recordingsList"></ul>
+      <p id="recordingsCount">Nenhuma gravação encontrada.</p>
+      <ul id="recordingsList" class="recordings">
+        <li class="empty">Nenhuma gravação salva.</li>
+      </ul>
     </section>
 
     <section class="panel">
-      <h2>Informações</h2>
-      <p>Destino: OneDrive / Apps / Webcam Security / Gravacoes</p>
-      <p>Armazenamento permanente. Nenhuma gravação será apagada automaticamente.</p>
-      <p>Detecção de movimento com gravação automática.</p>
-      <p id="recordingStatus">Nenhuma gravação em andamento.</p>
+      <h2>Configurações do monitoramento</h2>
+
+      <div class="settings-grid">
+        <div>
+          <small>Resolução</small>
+          <strong>640 × 480</strong>
+        </div>
+        <div>
+          <small>Áudio</small>
+          <strong>Ativado</strong>
+        </div>
+        <div>
+          <small>Pré-gravação</small>
+          <strong>5 segundos</strong>
+        </div>
+        <div>
+          <small>Encerramento</small>
+          <strong>5 segundos sem movimento</strong>
+        </div>
+        <div>
+          <small>Armazenamento</small>
+          <strong>10 GB</strong>
+        </div>
+        <div>
+          <small>Gerenciamento</small>
+          <strong>Exclusão dos mais antigos</strong>
+        </div>
+      </div>
+
+      <p class="hint">
+        As gravações ficam no armazenamento do navegador neste dispositivo.
+        Nenhum vídeo é enviado para a nuvem.
+      </p>
     </section>
+
+    <footer>
+      WebCam Security — Monitoramento local
+    </footer>
   </main>
 
   <script src="js/app.js"></script>
