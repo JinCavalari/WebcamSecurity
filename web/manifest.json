@@ -1,6 +1,6 @@
 {
-  "name": "Room Security",
-  "short_name": "Room Security",
+  "name": "WebCam Security",
+  "short_name": "WebCam Security",
   "description": "Monitoramento por detecção de movimento",
   "start_url": "./",
   "scope": "./",
