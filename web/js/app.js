@@ -668,29 +668,6 @@ async function getAllFiles() {
   return files;
 }
 
-async function deleteExpiredFiles(files) {
-  const expiration =
-    Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000;
-
-  for (const file of files) {
-    if (!file.file || !file.id) continue;
-
-    const created = new Date(
-      file.createdDateTime
-    ).getTime();
-
-    if (created < expiration) {
-      await graphRequest(
-        GRAPH_BASE + "/me/drive/items/" +
-        encodeURIComponent(file.id),
-        {
-          method: "DELETE"
-        }
-      );
-    }
-  }
-}
-
 async function loadRecordings() {
   if (!account) return;
 
@@ -701,10 +678,6 @@ async function loadRecordings() {
     );
 
     let files = await getAllFiles();
-
-    await deleteExpiredFiles(files);
-
-    files = await getAllFiles();
 
     const list = $("recordingsList");
     list.innerHTML = "";
