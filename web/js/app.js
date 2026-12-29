@@ -516,12 +516,22 @@ async function saveRecording(blob, durationSeconds, createdAt) {
 
     await insertRecording(metadata, blob);
 
-    setStatus(
-      "recordingStatus",
-      "Evento salvo: " + metadata.name
-    );
-
-    await refreshRecordings();
+   // Tenta iniciar o download automaticamente.
+   try {
+     downloadBlob(blob, metadata.name);
+   } catch (downloadError) {
+     console.warn(
+       "Download automático não permitido pelo navegador:",
+       downloadError
+     );
+   }
+   
+   setStatus(
+     "recordingStatus",
+     "Evento salvo: " + metadata.name
+   );
+   
+   await refreshRecordings();
   } catch (error) {
     if (
       error.name === "QuotaExceededError" ||
@@ -553,6 +563,27 @@ function formatDuration(seconds) {
     " s";
 }
 
+function downloadBlob(blob, fileName) {
+  if (!blob || blob.size === 0) {
+    throw new Error("Arquivo vazio ou indisponível.");
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = fileName;
+  link.style.display = "none";
+
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 60000);
+}
+
 async function downloadRecording(id, fileName) {
   try {
     const blob = await getStoredBlob(id);
@@ -561,24 +592,68 @@ async function downloadRecording(id, fileName) {
       throw new Error("Arquivo não encontrado no armazenamento.");
     }
 
-    const url = URL.createObjectURL(blob);
+    downloadBlob(blob, fileName);
 
-    const link = document.createElement("a");
-
-    link.href = url;
-    link.download = fileName;
-
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    setTimeout(() => {
-      URL.revokeObjectURL(url);
-    }, 60000);
   } catch (error) {
     console.error(error);
 
-    alert("Não foi possível abrir a gravação: " + error.message);
+    alert(
+      "Não foi possível baixar a gravação: " +
+      error.message
+    );
+  }
+}
+
+async function downloadAllRecordings() {
+  const button = $("downloadAllButton");
+
+  try {
+    button.disabled = true;
+    button.textContent = "Preparando...";
+
+    const recordings = await getAllMetadata();
+
+    recordings.sort(
+      (a, b) => a.createdAt - b.createdAt
+    );
+
+    if (recordings.length === 0) {
+      alert("Não existem gravações para baixar.");
+      return;
+    }
+
+    let downloaded = 0;
+
+    for (const item of recordings) {
+      const blob = await getStoredBlob(item.id);
+
+      if (blob) {
+        downloadBlob(blob, item.name);
+        downloaded++;
+
+        // Pequeno intervalo entre os downloads.
+        await new Promise(resolve => {
+          setTimeout(resolve, 1000);
+        });
+      }
+    }
+
+    alert(
+      downloaded +
+      " gravação(ões) enviada(s) para download."
+    );
+
+  } catch (error) {
+    console.error(error);
+
+    alert(
+      "Erro ao baixar gravações: " +
+      error.message
+    );
+
+  } finally {
+    button.disabled = false;
+    button.textContent = "Baixar todas";
   }
 }
 
@@ -1180,6 +1255,11 @@ window.addEventListener("appinstalled", () => {
 /* =========================================
    EVENTOS DA INTERFACE
 ========================================= */
+
+$("downloadAllButton").addEventListener(
+  "click",
+  downloadAllRecordings
+);
 
 $("startButton").addEventListener(
   "click",
