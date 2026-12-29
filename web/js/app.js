@@ -6,7 +6,6 @@
 ========================================= */
 
 const FOLDER_NAME = "Gravacoes do Quarto";
-const RETENTION_DAYS = 7;
 
 const VIDEO_WIDTH = 640;
 const VIDEO_HEIGHT = 480;
