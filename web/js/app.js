@@ -1,308 +1,879 @@
-/* Room Security PWA — protótipo inicial.
-   Captura exige HTTPS e página ativa. Vídeos são enviados após finalizar cada evento. */
-(() => {
-  "use strict";
-  const $ = id => document.getElementById(id);
-  const DB_NAME = "room-security-db", STORE = "pending";
-  const BUCKET = "recordings";
-  let supabase = null, user = null, mediaStream = null, recorder = null;
-  let chunks = [], recording = false, lastMotionAt = 0, recordingStartedAt = 0;
-  let previous = null, detectorTimer = null, inactivityTimer = null;
-  let selectedMime = "", currentObjectUrl = null;
 
-  const video = $("preview");
-  const canvas = document.createElement("canvas");
-  canvas.width = 160; canvas.height = 120;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+"use strict";
 
-  function setStatus(message) { $("status").textContent = message; }
-  function onlineStatus() {
-    $("connection").textContent = navigator.onLine ? "Online" : "Offline";
-  }
-  window.addEventListener("online", () => { onlineStatus(); syncQueue(); });
-  window.addEventListener("offline", onlineStatus);
-  onlineStatus();
+/* =========================================
+   CONFIGURAÇÕES
+========================================= */
 
-  function openDB() {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "id" });
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-  }
-  async function queueBlob(blob, metadata) {
-    const db = await openDB();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put({ id: metadata.id, blob, metadata, createdAt: Date.now() });
-      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
-    });
-    db.close(); await updateQueueCount();
-  }
-  async function getQueue() {
-    const db = await openDB();
-    const result = await new Promise((resolve, reject) => {
-      const req = db.transaction(STORE).objectStore(STORE).getAll();
-      req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
-    });
-    db.close(); return result;
-  }
-  async function deleteQueued(id) {
-    const db = await openDB();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).delete(id);
-      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
-    });
-    db.close(); await updateQueueCount();
-  }
-  async function updateQueueCount() {
-    try { const q = await getQueue(); $("queueCount").textContent = `${q.length} vídeo(s)`; }
-    catch { $("queueCount").textContent = "indisponível"; }
-  }
+const FOLDER_NAME = "Gravacoes do Quarto";
+const RETENTION_DAYS = 7;
 
-  function initSupabase() {
-    const url = $("supabaseUrl").value.trim();
-    const key = $("supabaseKey").value.trim();
-    if (!url || !key || !window.supabase) throw new Error("Informe a URL e a chave pública do Supabase.");
-    if (!supabase || supabase.supabaseUrl !== url) {
-      supabase = window.supabase.createClient(url, key, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
-      });
-      supabase.auth.onAuthStateChange((_event, session) => {
-        user = session?.user || null;
-        updateCloudUI();
-      });
-    }
-    return supabase;
-  }
-  function updateCloudUI() {
-    $("cloudStatus").textContent = user ? `Conectado: ${user.email}` : "Não autenticado";
-    $("loginBtn").disabled = !!user;
-    $("logoutBtn").disabled = !user;
-  }
-  $("loginBtn").addEventListener("click", async () => {
-    try {
-      const client = initSupabase();
-      const { data, error } = await client.auth.signInWithPassword({
-        email: $("email").value.trim(), password: $("password").value
-      });
-      if (error) throw error;
-      user = data.user; updateCloudUI(); await loadRecordings(); await syncQueue();
-    } catch (e) { alert("Falha no login: " + e.message); }
-  });
-  $("logoutBtn").addEventListener("click", async () => {
-    if (supabase) await supabase.auth.signOut();
-    user = null; updateCloudUI(); $("recordings").innerHTML = '<p class="empty">Sessão encerrada.</p>';
-  });
-  $("refreshBtn").addEventListener("click", loadRecordings);
+const VIDEO_WIDTH = 640;
+const VIDEO_HEIGHT = 480;
 
-  function chooseMime() {
-    const candidates = ["video/mp4;codecs=h264,aac", "video/mp4", "video/webm;codecs=vp8,opus", "video/webm"];
-    return candidates.find(type => MediaRecorder.isTypeSupported(type)) || "";
+const MOTION_INTERVAL = 500;
+const MOTION_THRESHOLD = 18;
+const INACTIVITY_SECONDS = 12;
+const MAX_RECORDING_MINUTES = 5;
+
+const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
+
+const $ = (id) => document.getElementById(id);
+
+let msalInstance = null;
+let account = null;
+let accessToken = null;
+
+let mediaStream = null;
+let mediaRecorder = null;
+let recordingChunks = [];
+
+let monitoring = false;
+let recording = false;
+let motionTimer = null;
+let recordingStartedAt = 0;
+let lastMotionAt = 0;
+let uploadInProgress = false;
+
+let previousFrame = null;
+let canvas = document.createElement("canvas");
+let canvasContext = canvas.getContext("2d", {
+  willReadFrequently: true
+});
+
+canvas.width = 160;
+canvas.height = 120;
+
+const video = $("preview");
+
+/* =========================================
+   INTERFACE
+========================================= */
+
+function setStatus(id, message) {
+  const element = $(id);
+  if (element) element.textContent = message;
+}
+
+function updateButtons() {
+  $("loginButton").disabled = !!account;
+  $("logoutButton").disabled = !account;
+  $("startButton").disabled = !account || monitoring;
+  $("stopButton").disabled = !monitoring;
+  $("refreshButton").disabled = !account;
+}
+
+/* =========================================
+   MICROSOFT AUTHENTICATION
+========================================= */
+
+function getClientId() {
+  return localStorage.getItem("onedrive_client_id") || "";
+}
+
+async function initializeMicrosoft() {
+  const clientId = getClientId();
+
+  $("clientId").value = clientId;
+
+  if (!clientId) {
+    setStatus("accountStatus", "Informe o Client ID da Microsoft.");
+    updateButtons();
+    return;
   }
 
-  async function startMonitoring() {
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      throw new Error("A câmera exige HTTPS. Abra o site pelo GitHub Pages.");
-    }
-    if (!window.MediaRecorder) throw new Error("Este navegador não oferece MediaRecorder.");
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 20 } }
-    });
-    video.srcObject = mediaStream;
-    video.style.display = "block";
-    $("previewPlaceholder").style.display = "none";
-    await video.play();
-    selectedMime = chooseMime();
-    if (!selectedMime) throw new Error("Nenhum formato MediaRecorder compatível foi encontrado.");
-    $("formatState").textContent = selectedMime.includes("mp4") ? "MP4" : "WebM";
-    if (!selectedMime.includes("mp4")) {
-      setStatus("Aviso: navegador sem gravação MP4 nativa; este aparelho está usando WebM.");
-    } else setStatus("Monitoramento ativo — aguardando movimento.");
-    previous = null;
-    detectorTimer = setInterval(detectMotion, 400);
-    $("startBtn").disabled = true; $("stopBtn").disabled = false;
-  }
-
-  function detectMotion() {
-    if (!video.videoWidth || video.readyState < 2) return;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    if (previous) {
-      let changed = 0;
-      // Amostra a cada 4 pixels para reduzir CPU no Moto G7 Power.
-      for (let p = 0; p < pixels.length; p += 16) {
-        const d = Math.abs(pixels[p] - previous[p]) +
-                  Math.abs(pixels[p + 1] - previous[p + 1]) +
-                  Math.abs(pixels[p + 2] - previous[p + 2]);
-        if (d > 65) changed++;
+  try {
+    msalInstance = new msal.PublicClientApplication({
+      auth: {
+        clientId,
+        authority: "https://login.microsoftonline.com/consumers",
+        redirectUri: window.location.origin + window.location.pathname
+      },
+      cache: {
+        cacheLocation: "localStorage"
       }
-      const sampleCount = (canvas.width * canvas.height) / 4;
-      const percent = changed / sampleCount * 100;
-      const threshold = Number($("sensitivity").value);
-      if (percent >= threshold) {
-        lastMotionAt = Date.now();
-        $("motionIndicator").classList.add("show");
-        $("motionState").textContent = `Movimento (${percent.toFixed(1)}%)`;
-        if (!recording) startRecording();
-      } else {
-        $("motionIndicator").classList.remove("show");
-        $("motionState").textContent = "Sem movimento";
+    });
+
+    await msalInstance.initialize();
+
+    const response = await msalInstance.handleRedirectPromise();
+
+    if (response && response.account) {
+      account = response.account;
+      msalInstance.setActiveAccount(account);
+    } else {
+      const accounts = msalInstance.getAllAccounts();
+
+      if (accounts.length > 0) {
+        account = accounts[0];
+        msalInstance.setActiveAccount(account);
       }
     }
-    previous = new Uint8ClampedArray(pixels);
-    if (recording && Date.now() - lastMotionAt > Number($("inactivity").value) * 1000) {
+
+    if (account) {
+      setStatus(
+        "accountStatus",
+        "Conectado: " + account.username
+      );
+
+      await getAccessToken();
+      await ensureFolder();
+      await loadRecordings();
+    } else {
+      setStatus("accountStatus", "OneDrive desconectado.");
+    }
+  } catch (error) {
+    console.error(error);
+    setStatus(
+      "accountStatus",
+      "Erro ao inicializar Microsoft: " + error.message
+    );
+  }
+
+  updateButtons();
+}
+
+async function login() {
+  if (!msalInstance) {
+    alert("Salve primeiro o Client ID da Microsoft.");
+    return;
+  }
+
+  try {
+    const response = await msalInstance.loginPopup({
+      scopes: ["Files.ReadWrite"]
+    });
+
+    account = response.account;
+    msalInstance.setActiveAccount(account);
+
+    await getAccessToken();
+    await ensureFolder();
+
+    setStatus(
+      "accountStatus",
+      "Conectado: " + account.username
+    );
+
+    await loadRecordings();
+    updateButtons();
+  } catch (error) {
+    console.error(error);
+    alert("Não foi possível entrar: " + error.message);
+  }
+}
+
+async function logout() {
+  if (monitoring) {
+    await stopMonitoring();
+  }
+
+  if (msalInstance && account) {
+    await msalInstance.logoutPopup({
+      account
+    });
+  }
+
+  account = null;
+  accessToken = null;
+
+  setStatus("accountStatus", "OneDrive desconectado.");
+  setStatus("storageStatus", "Conecte sua conta Microsoft.");
+
+  $("recordingsList").innerHTML = "";
+
+  updateButtons();
+}
+
+async function getAccessToken() {
+  if (!account || !msalInstance) {
+    throw new Error("Conta Microsoft não conectada.");
+  }
+
+  try {
+    const response = await msalInstance.acquireTokenSilent({
+      scopes: ["Files.ReadWrite"],
+      account
+    });
+
+    accessToken = response.accessToken;
+    return accessToken;
+  } catch (error) {
+    if (error instanceof msal.InteractionRequiredAuthError) {
+      const response = await msalInstance.acquireTokenPopup({
+        scopes: ["Files.ReadWrite"],
+        account
+      });
+
+      accessToken = response.accessToken;
+      return accessToken;
+    }
+
+    throw error;
+  }
+}
+
+/* =========================================
+   MICROSOFT GRAPH
+========================================= */
+
+async function graphRequest(url, options = {}) {
+  const token = await getAccessToken();
+
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      Authorization: "Bearer " + token,
+      ...(options.headers || {})
+    }
+  });
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(
+      "Microsoft Graph: " +
+      response.status +
+      " - " +
+      detail
+    );
+  }
+
+  if (response.status === 204) return null;
+
+  return response.json();
+}
+
+/* =========================================
+   PASTA DO ONEDRIVE
+========================================= */
+
+async function ensureFolder() {
+  const folderUrl =
+    GRAPH_BASE +
+    "/me/drive/root:/" +
+    encodeURIComponent(FOLDER_NAME);
+
+  try {
+    await graphRequest(folderUrl);
+    return;
+  } catch (error) {
+    // Se a pasta não existir, será criada abaixo.
+  }
+
+  await graphRequest(
+    GRAPH_BASE + "/me/drive/root/children",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        name: FOLDER_NAME,
+        folder: {},
+        "@microsoft.graph.conflictBehavior": "fail"
+      })
+    }
+  );
+}
+
+/* =========================================
+   CÂMERA E MICROFONE
+========================================= */
+
+async function startCamera() {
+  mediaStream = await navigator.mediaDevices.getUserMedia({
+    audio: true,
+    video: {
+      width: { ideal: VIDEO_WIDTH },
+      height: { ideal: VIDEO_HEIGHT },
+      frameRate: { ideal: 15, max: 20 },
+      facingMode: "environment"
+    }
+  });
+
+  video.srcObject = mediaStream;
+  await video.play();
+
+  setStatus("cameraStatus", "Câmera e microfone ativos.");
+}
+
+function stopCamera() {
+  if (mediaStream) {
+    mediaStream.getTracks().forEach(track => track.stop());
+    mediaStream = null;
+  }
+
+  video.srcObject = null;
+
+  setStatus("cameraStatus", "Câmera desligada.");
+}
+
+/* =========================================
+   DETECÇÃO DE MOVIMENTO
+========================================= */
+
+function detectMotion() {
+  if (!monitoring || !mediaStream) return;
+
+  if (video.readyState < 2) return;
+
+  canvasContext.drawImage(
+    video,
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  );
+
+  const frame = canvasContext.getImageData(
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  ).data;
+
+  const gray = new Uint8Array(
+    canvas.width * canvas.height
+  );
+
+  for (let i = 0, p = 0; i < frame.length; i += 4, p++) {
+    gray[p] = (
+      frame[i] * 0.299 +
+      frame[i + 1] * 0.587 +
+      frame[i + 2] * 0.114
+    );
+  }
+
+  if (!previousFrame) {
+    previousFrame = gray;
+    return;
+  }
+
+  let difference = 0;
+  let changedPixels = 0;
+
+  for (let i = 0; i < gray.length; i++) {
+    const delta = Math.abs(gray[i] - previousFrame[i]);
+
+    difference += delta;
+
+    if (delta > 25) {
+      changedPixels++;
+    }
+  }
+
+  previousFrame = gray;
+
+  const averageDifference = difference / gray.length;
+  const changedPercentage =
+    (changedPixels / gray.length) * 100;
+
+  const movementDetected =
+    averageDifference > MOTION_THRESHOLD &&
+    changedPercentage > 2;
+
+  if (movementDetected) {
+    lastMotionAt = Date.now();
+
+    setStatus(
+      "motionStatus",
+      "Movimento detectado."
+    );
+
+    if (!recording) {
+      startRecording();
+    }
+  } else if (!recording) {
+    setStatus(
+      "motionStatus",
+      "Monitorando ambiente."
+    );
+  }
+
+  if (recording) {
+    const inactiveSeconds =
+      (Date.now() - lastMotionAt) / 1000;
+
+    const recordingMinutes =
+      (Date.now() - recordingStartedAt) / 60000;
+
+    if (
+      inactiveSeconds >= INACTIVITY_SECONDS ||
+      recordingMinutes >= MAX_RECORDING_MINUTES
+    ) {
       stopRecording();
     }
   }
+}
 
-  function startRecording() {
-    if (!mediaStream || recording) return;
-    chunks = [];
-    try {
-      recorder = new MediaRecorder(mediaStream, { mimeType: selectedMime, videoBitsPerSecond: 650000, audioBitsPerSecond: 64000 });
-    } catch (e) {
-      setStatus("Não foi possível iniciar o gravador: " + e.message); return;
+/* =========================================
+   GRAVAÇÃO DE ÁUDIO E VÍDEO
+========================================= */
+
+function getSupportedMimeType() {
+  const types = [
+    "video/mp4",
+    "video/webm;codecs=vp8,opus",
+    "video/webm"
+  ];
+
+  for (const type of types) {
+    if (MediaRecorder.isTypeSupported(type)) {
+      return type;
     }
-    recordingStartedAt = Date.now();
-    recorder.ondataavailable = event => { if (event.data?.size) chunks.push(event.data); };
-    recorder.onerror = event => setStatus("Erro no gravador: " + (event.error?.message || "desconhecido"));
-    recorder.onstop = finalizeRecording;
-    recorder.start(1000);
-    recording = true;
-    $("recordingBadge").textContent = "GRAVANDO";
-    $("recordingBadge").classList.add("active");
-    setStatus("Movimento detectado — gravando áudio e vídeo.");
   }
 
-  async function finalizeRecording() {
-    const blob = new Blob(chunks, { type: selectedMime });
-    const startedAt = new Date(recordingStartedAt);
-    const id = `${Date.now()}-${crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)}`;
-    const extension = selectedMime.includes("mp4") ? "mp4" : "webm";
-    const metadata = {
-      id, startedAt: startedAt.toISOString(), endedAt: new Date().toISOString(),
-      durationSeconds: Math.max(0, Math.round((Date.now() - recordingStartedAt) / 1000)),
-      mimeType: selectedMime, extension, sizeBytes: blob.size
-    };
-    if (blob.size > 0) {
-      await queueBlob(blob, metadata);
-      await syncQueue();
+  return "";
+}
+
+function startRecording() {
+  if (!mediaStream || recording || uploadInProgress) return;
+
+  try {
+    const mimeType = getSupportedMimeType();
+
+    if (!mimeType) {
+      throw new Error("Formato de gravação não suportado.");
     }
-    chunks = [];
-    $("recordingBadge").textContent = "INATIVO";
-    $("recordingBadge").classList.remove("active");
-    setStatus("Evento encerrado. Aguardando movimento.");
-  }
 
-  function stopRecording() {
-    if (recorder && recorder.state !== "inactive") recorder.stop();
-    recording = false;
-  }
+    recordingChunks = [];
 
-  async function stopMonitoring() {
-    clearInterval(detectorTimer); detectorTimer = null;
-    if (recording) stopRecording();
-    if (mediaStream) mediaStream.getTracks().forEach(track => track.stop());
-    mediaStream = null; video.srcObject = null; video.style.display = "none";
-    $("previewPlaceholder").style.display = "grid";
-    $("startBtn").disabled = false; $("stopBtn").disabled = true;
-    $("motionIndicator").classList.remove("show");
-    $("motionState").textContent = "Parado";
-    setStatus("Monitoramento parado.");
-  }
+    mediaRecorder = new MediaRecorder(mediaStream, {
+      mimeType,
+      videoBitsPerSecond: 650000,
+      audioBitsPerSecond: 64000
+    });
 
-  $("startBtn").addEventListener("click", async () => {
-    try { await startMonitoring(); }
-    catch (e) { alert("Não foi possível iniciar: " + e.message); await stopMonitoring(); }
-  });
-  $("stopBtn").addEventListener("click", stopMonitoring);
-
-  async function syncQueue() {
-    if (!user || !supabase || !navigator.onLine) return;
-    let items;
-    try { items = await getQueue(); } catch { return; }
-    for (const item of items) {
-      try {
-        const { metadata, blob } = item;
-        const path = `${user.id}/${metadata.id}.${metadata.extension}`;
-        const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, blob, {
-          contentType: metadata.mimeType, upsert: true
-        });
-        if (uploadError) throw uploadError;
-        const { error: insertError } = await supabase.from("recordings").insert({
-          id: metadata.id, user_id: user.id, storage_path: path,
-          started_at: metadata.startedAt, ended_at: metadata.endedAt,
-          duration_seconds: metadata.durationSeconds, mime_type: metadata.mimeType,
-          size_bytes: metadata.sizeBytes
-        });
-        if (insertError) {
-          // Evita duplicar o objeto se a inserção falhar; a fila permanece para intervenção.
-          throw insertError;
-        }
-        await deleteQueued(metadata.id);
-      } catch (e) {
-        console.warn("Envio pendente:", e);
-        setStatus("Há gravações aguardando envio: " + e.message);
-        break;
+    mediaRecorder.ondataavailable = event => {
+      if (event.data && event.data.size > 0) {
+        recordingChunks.push(event.data);
       }
+    };
+
+    mediaRecorder.onstop = async () => {
+      const blob = new Blob(recordingChunks, {
+        type: mediaRecorder.mimeType
+      });
+
+      recordingChunks = [];
+
+      if (blob.size > 0) {
+        await uploadRecording(blob);
+      }
+    };
+
+    mediaRecorder.start(1000);
+
+    recording = true;
+    recordingStartedAt = Date.now();
+    lastMotionAt = Date.now();
+
+    setStatus(
+      "recordingStatus",
+      "Gravando áudio e vídeo..."
+    );
+  } catch (error) {
+    console.error(error);
+    setStatus(
+      "recordingStatus",
+      "Erro na gravação: " + error.message
+    );
+  }
+}
+
+function stopRecording() {
+  if (!recording || !mediaRecorder) return;
+
+  recording = false;
+
+  if (mediaRecorder.state !== "inactive") {
+    mediaRecorder.stop();
+  }
+
+  setStatus(
+    "recordingStatus",
+    "Gravação encerrada. Enviando ao OneDrive..."
+  );
+}
+
+/* =========================================
+   ENVIO AO ONEDRIVE
+========================================= */
+
+function getFileExtension(mimeType) {
+  if (mimeType.includes("mp4")) return "mp4";
+  return "webm";
+}
+
+function createFileName(mimeType) {
+  const date = new Date();
+
+  const timestamp = date
+    .toISOString()
+    .replace(/:/g, "-")
+    .replace(/\./g, "-");
+
+  return "gravacao-" + timestamp +
+    "." + getFileExtension(mimeType);
+}
+
+async function uploadRecording(blob) {
+  if (!account) {
+    setStatus(
+      "recordingStatus",
+      "Upload cancelado: OneDrive desconectado."
+    );
+    return;
+  }
+
+  uploadInProgress = true;
+
+  try {
+    const fileName = createFileName(blob.type);
+
+    const folderPath =
+      "/me/drive/root:/" +
+      encodeURIComponent(FOLDER_NAME) +
+      "/" +
+      encodeURIComponent(fileName);
+
+    if (blob.size <= 4 * 1024 * 1024) {
+      await uploadSmallFile(blob, folderPath);
+    } else {
+      await uploadLargeFile(blob, folderPath);
     }
+
+    setStatus(
+      "recordingStatus",
+      "Gravação enviada: " + fileName
+    );
+
     await loadRecordings();
-  }
+  } catch (error) {
+    console.error(error);
 
-  async function purgeExpiredRecordings() {
-    if (!user || !supabase) return;
-    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const { data: expired, error: queryError } = await supabase
-      .from("recordings").select("id,storage_path").lt("started_at", cutoff);
-    if (queryError || !expired?.length) return;
-    const paths = expired.map(item => item.storage_path);
-    const { error: storageError } = await supabase.storage.from(BUCKET).remove(paths);
-    if (storageError) {
-      console.warn("Não foi possível remover vídeos expirados:", storageError);
-      return;
+    setStatus(
+      "recordingStatus",
+      "Falha no envio: " + error.message
+    );
+  } finally {
+    uploadInProgress = false;
+  }
+}
+
+async function uploadSmallFile(blob, path) {
+  const token = await getAccessToken();
+
+  const response = await fetch(
+    GRAPH_BASE + path + ":/content",
+    {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": blob.type
+      },
+      body: blob
     }
-    const ids = expired.map(item => item.id);
-    const { error: deleteError } = await supabase.from("recordings").delete().in("id", ids);
-    if (deleteError) console.warn("Não foi possível remover metadados expirados:", deleteError);
+  );
+
+  if (!response.ok) {
+    throw new Error("Erro no upload: " + response.status);
   }
 
-  async function loadRecordings() {
-    if (!user || !supabase) return;
-    $("recordings").innerHTML = '<p class="empty">Carregando…</p>';
-    await purgeExpiredRecordings();
-    const { data, error } = await supabase.from("recordings")
-      .select("id,storage_path,started_at,duration_seconds,size_bytes,mime_type")
-      .order("started_at", { ascending: false }).limit(100);
-    if (error) { $("recordings").innerHTML = `<p class="empty">Erro: ${escapeHtml(error.message)}</p>`; return; }
-    if (!data.length) { $("recordings").innerHTML = '<p class="empty">Nenhuma gravação na nuvem.</p>'; return; }
-    $("recordings").replaceChildren();
-    for (const item of data) {
-      const { data: signed, error: signedError } = await supabase.storage.from(BUCKET).createSignedUrl(item.storage_path, 300);
-      const row = document.createElement("div"); row.className = "recording";
-      const left = document.createElement("div");
-      const date = new Date(item.started_at).toLocaleString("pt-BR");
-      const size = (item.size_bytes / 1024 / 1024).toFixed(1);
-      left.innerHTML = `<strong>${escapeHtml(date)}</strong><small>${item.duration_seconds}s · ${size} MB · ${escapeHtml(item.mime_type)}</small>`;
-      if (!signedError) {
-        const link = document.createElement("a"); link.href = signed.signedUrl; link.target = "_blank"; link.rel = "noopener"; link.textContent = "Abrir vídeo";
-        row.append(left, link);
-      } else { row.append(left, document.createTextNode("Link indisponível")); }
-      $("recordings").append(row);
+  return response.json();
+}
+
+async function uploadLargeFile(blob, path) {
+  const session = await graphRequest(
+    GRAPH_BASE + path + ":/createUploadSession",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        item: {
+          "@microsoft.graph.conflictBehavior": "rename"
+        }
+      })
+    }
+  );
+
+  const uploadUrl = session.uploadUrl;
+
+  // 5 MiB é múltiplo de 320 KiB.
+  const chunkSize = 5 * 1024 * 1024;
+
+  let offset = 0;
+
+  while (offset < blob.size) {
+    const end = Math.min(
+      offset + chunkSize,
+      blob.size
+    );
+
+    const chunk = blob.slice(offset, end);
+
+    const response = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Length": String(chunk.size),
+        "Content-Range":
+          `bytes ${offset}-${end - 1}/${blob.size}`
+      },
+      body: chunk
+    });
+
+    if (!response.ok && response.status !== 202) {
+      throw new Error(
+        "Falha no envio de uma parte: " + response.status
+      );
+    }
+
+    offset = end;
+
+    setStatus(
+      "recordingStatus",
+      "Enviando: " +
+      Math.round((offset / blob.size) * 100) +
+      "%"
+    );
+
+    if (response.status === 200 || response.status === 201) {
+      return response.json();
     }
   }
-  function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
+}
 
-  updateQueueCount();
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    window.addEventListener("load", () => navigator.serviceWorker.register("./service-worker.js").catch(console.warn));
+/* =========================================
+   LISTAGEM E RETENÇÃO DE 7 DIAS
+========================================= */
+
+async function getAllFiles() {
+  const url =
+    GRAPH_BASE +
+    "/me/drive/root:/" +
+    encodeURIComponent(FOLDER_NAME) +
+    ":/children?$top=100";
+
+  let nextUrl = url;
+  const files = [];
+
+  while (nextUrl) {
+    const result = await graphRequest(nextUrl);
+
+    files.push(...(result.value || []));
+    nextUrl = result["@odata.nextLink"] || null;
   }
-  // Restaura sessão se o usuário já tiver inicializado a configuração nesta sessão.
-  $("supabaseUrl").addEventListener("change", () => { supabase = null; user = null; updateCloudUI(); });
-})();
+
+  return files;
+}
+
+async function deleteExpiredFiles(files) {
+  const expiration =
+    Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+  for (const file of files) {
+    if (!file.file || !file.id) continue;
+
+    const created = new Date(
+      file.createdDateTime
+    ).getTime();
+
+    if (created < expiration) {
+      await graphRequest(
+        GRAPH_BASE + "/me/drive/items/" +
+        encodeURIComponent(file.id),
+        {
+          method: "DELETE"
+        }
+      );
+    }
+  }
+}
+
+async function loadRecordings() {
+  if (!account) return;
+
+  try {
+    setStatus(
+      "storageStatus",
+      "Consultando OneDrive..."
+    );
+
+    let files = await getAllFiles();
+
+    await deleteExpiredFiles(files);
+
+    files = await getAllFiles();
+
+    const list = $("recordingsList");
+    list.innerHTML = "";
+
+    const recordings = files
+      .filter(file => file.file)
+      .sort((a, b) =>
+        new Date(b.createdDateTime) -
+        new Date(a.createdDateTime)
+      );
+
+    for (const file of recordings) {
+      const li = document.createElement("li");
+
+      const date = new Date(
+        file.createdDateTime
+      ).toLocaleString("pt-BR");
+
+      const link = document.createElement("a");
+
+      link.href = file.webUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = file.name;
+
+      const info = document.createElement("span");
+      info.textContent =
+        " — " +
+        date +
+        " — " +
+        (file.size / 1024 / 1024).toFixed(2) +
+        " MB";
+
+      li.appendChild(link);
+      li.appendChild(info);
+
+      list.appendChild(li);
+    }
+
+    setStatus(
+      "storageStatus",
+      recordings.length +
+      " gravação(ões) armazenada(s) no OneDrive."
+    );
+  } catch (error) {
+    console.error(error);
+
+    setStatus(
+      "storageStatus",
+      "Erro ao consultar OneDrive: " + error.message
+    );
+  }
+}
+
+/* =========================================
+   CONTROLE DO MONITORAMENTO
+========================================= */
+
+async function startMonitoring() {
+  if (!account) {
+    alert("Conecte primeiro sua conta OneDrive.");
+    return;
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    alert("Seu navegador não oferece suporte à câmera.");
+    return;
+  }
+
+  try {
+    await startCamera();
+
+    monitoring = true;
+    previousFrame = null;
+
+    motionTimer = setInterval(
+      detectMotion,
+      MOTION_INTERVAL
+    );
+
+    setStatus(
+      "motionStatus",
+      "Monitoramento ativo."
+    );
+
+    updateButtons();
+  } catch (error) {
+    console.error(error);
+
+    setStatus(
+      "cameraStatus",
+      "Erro ao acessar câmera: " + error.message
+    );
+  }
+}
+
+async function stopMonitoring() {
+  monitoring = false;
+
+  if (motionTimer) {
+    clearInterval(motionTimer);
+    motionTimer = null;
+  }
+
+  if (recording) {
+    stopRecording();
+  }
+
+  stopCamera();
+
+  previousFrame = null;
+
+  setStatus(
+    "motionStatus",
+    "Detecção de movimento desligada."
+  );
+
+  updateButtons();
+}
+
+/* =========================================
+   EVENTOS
+========================================= */
+
+$("saveClientId").addEventListener("click", async () => {
+  const clientId = $("clientId").value.trim();
+
+  if (!clientId) {
+    alert("Informe o Application (client) ID.");
+    return;
+  }
+
+  if (monitoring) {
+    await stopMonitoring();
+  }
+
+  localStorage.setItem("onedrive_client_id", clientId);
+
+  account = null;
+  accessToken = null;
+  msalInstance = null;
+
+  await initializeMicrosoft();
+});
+
+$("loginButton").addEventListener("click", login);
+$("logoutButton").addEventListener("click", logout);
+
+$("startButton").addEventListener(
+  "click",
+  startMonitoring
+);
+
+$("stopButton").addEventListener(
+  "click",
+  stopMonitoring
+);
+
+$("refreshButton").addEventListener(
+  "click",
+  loadRecordings
+);
+
+/* =========================================
+   INICIALIZAÇÃO
+========================================= */
+
+document.addEventListener("DOMContentLoaded", () => {
+  initializeMicrosoft();
+  updateButtons();
+});
