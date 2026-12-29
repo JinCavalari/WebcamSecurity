@@ -5,7 +5,7 @@
    CONFIGURAÇÕES
 ========================================= */
 
-const FOLDER_NAME = "Gravacoes do Quarto";
+const FOLDER_NAME = "WebCam Security";
 
 const VIDEO_WIDTH = 640;
 const VIDEO_HEIGHT = 480;
