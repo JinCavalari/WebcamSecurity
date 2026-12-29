@@ -1,0 +1,18 @@
+{
+  "name": "Room Security",
+  "short_name": "Room Security",
+  "description": "Monitoramento por detecção de movimento",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101827",
+  "theme_color": "#101827",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
