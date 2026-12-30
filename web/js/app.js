@@ -13,7 +13,6 @@ const MOTION_THRESHOLD = 2.5;
 const CHANGED_PIXEL_THRESHOLD = 18;
 const CHANGED_PERCENTAGE_THRESHOLD = 0.8;
 
-const PRE_RECORD_SECONDS = 5;
 const INACTIVITY_SECONDS = 3;
 
 const STORAGE_LIMIT_GB = 10;
@@ -34,18 +33,22 @@ const $ = id => document.getElementById(id);
 let mediaStream = null;
 let mediaRecorder = null;
 
-let monitoring = false;
-let recording = false;
-let finalizeOnStop = false;
-
-let motionTimer = null;
 let lastMotionAt = 0;
 let eventStartedAt = 0;
 
-let previousFrame = null;
-
-let preBuffer = [];
+let eventRecorder = null;
 let eventChunks = [];
+
+let eventFinalizing = false;
+let eventFinalizePromise = Promise.resolve();
+
+let latestMotionDetected = false;
+
+let monitoring = false;
+let recording = false;
+let motionTimer = null;
+
+let previousFrame = null;
 
 let saveQueue = Promise.resolve();
 let dbPromise = null;
@@ -787,139 +790,194 @@ function stopCamera() {
 }
 
 /* =========================================
-   BUFFER DE PRÉ-GRAVAÇÃO
-========================================= */
-
-function addToPreBuffer(blob) {
-  const now = Date.now();
-
-  preBuffer.push({
-    blob,
-    timestamp: now
-  });
-
-  const cutoff = now - PRE_RECORD_SECONDS * 1000;
-
-  while (
-    preBuffer.length > 1 &&
-    preBuffer[1].timestamp <= cutoff
-  ) {
-    preBuffer.shift();
-  }
-}
-
-/* =========================================
-   GRAVAÇÃO CONTÍNUA EM SEGMENTOS
-========================================= */
-
-function startCaptureRecorder() {
-  const mimeType = getSupportedMimeType();
-
-  if (!mimeType) {
-    throw new Error(
-      "Este navegador não oferece um formato de gravação compatível."
-    );
-  }
-
-  mediaRecorder = new MediaRecorder(mediaStream, {
-    mimeType,
-    videoBitsPerSecond: 500000,
-    audioBitsPerSecond: 64000
-  });
-
-  mediaRecorder.ondataavailable = event => {
-    if (!event.data || event.data.size === 0) {
-      return;
-    }
-
-    if (recording || finalizeOnStop) {
-      eventChunks.push(event.data);
-    } else {
-      addToPreBuffer(event.data);
-    }
-  };
-
-  mediaRecorder.onerror = event => {
-    console.error("Erro no MediaRecorder:", event.error);
-
-    setStatus(
-      "recordingStatus",
-      "Erro na captura: " +
-      (event.error?.message || "erro desconhecido")
-    );
-  };
-
-  mediaRecorder.start(CHUNK_INTERVAL_MS);
-}
-
-/* =========================================
-   INÍCIO E FIM DE EVENTOS
+   GRAVAÇÃO INDIVIDUAL POR EVENTO
 ========================================= */
 
 function startRecording() {
   if (
     !monitoring ||
     recording ||
-    !mediaRecorder ||
-    mediaRecorder.state !== "recording"
+    eventFinalizing ||
+    !mediaStream
   ) {
     return;
   }
 
-  // Copia os segmentos anteriores à detecção.
-  eventChunks = preBuffer.map(item => item.blob);
+  const mimeType = getSupportedMimeType();
+
+  if (!mimeType) {
+    setStatus(
+      "recordingStatus",
+      "Formato de gravação não suportado."
+    );
+    return;
+  }
+
+  const chunks = [];
+
+  let recorder;
+
+  try {
+    recorder = new MediaRecorder(mediaStream, {
+      mimeType,
+      videoBitsPerSecond: 500000,
+      audioBitsPerSecond: 64000
+    });
+  } catch (error) {
+    console.error("Erro ao criar gravador:", error);
+
+    setStatus(
+      "recordingStatus",
+      "Erro ao iniciar gravação."
+    );
+    return;
+  }
+
+  eventRecorder = recorder;
+  eventChunks = chunks;
 
   recording = true;
   eventStartedAt = Date.now();
   lastMotionAt = Date.now();
 
-  setRecordingStatus(true);
+  recorder.ondataavailable = event => {
+    if (event.data && event.data.size > 0) {
+      chunks.push(event.data);
+    }
+  };
 
-  setStatus(
-    "motionStatus",
-    "Movimento detectado!"
-  );
-}
+  recorder.onerror = event => {
+    console.error(
+      "Erro no MediaRecorder:",
+      event.error
+    );
 
-function finishRecording() {
-  if (!recording) {
-    return;
-  }
+    setStatus(
+      "recordingStatus",
+      "Erro durante a gravação."
+    );
+  };
 
-  recording = false;
+  recorder.onstop = () => {
+    const finishedAt = Date.now();
 
-  const chunks = eventChunks.slice();
+    const durationSeconds =
+      (finishedAt - eventStartedAt) / 1000;
 
-  eventChunks = [];
+    const createdAt = eventStartedAt;
 
-  const durationSeconds =
-    PRE_RECORD_SECONDS +
-    Math.max(0, (Date.now() - eventStartedAt) / 1000);
+    const blob = new Blob(chunks, {
+      type: recorder.mimeType || mimeType
+    });
 
-  const createdAt = eventStartedAt;
+    if (eventRecorder === recorder) {
+      eventRecorder = null;
+      eventChunks = [];
+    }
 
-  const mimeType =
-    mediaRecorder?.mimeType || "video/webm";
+    eventFinalizePromise = (async () => {
+      try {
+        if (blob.size === 0) {
+          throw new Error(
+            "O gravador não produziu um vídeo válido."
+          );
+        }
 
-  const blob = new Blob(chunks, {
-    type: mimeType
-  });
+        await queueRecordingSave(
+          blob,
+          durationSeconds,
+          createdAt
+        );
 
-  setRecordingStatus(false);
+      } catch (error) {
+        console.error(
+          "Erro ao finalizar vídeo:",
+          error
+        );
 
-  setStatus(
-    "motionStatus",
-    "Monitorando ambiente."
-  );
+        setStatus(
+          "recordingStatus",
+          "Falha ao finalizar vídeo: " + error.message
+        );
 
-  if (blob.size > 0) {
-    queueRecordingSave(
-      blob,
-      durationSeconds,
-      createdAt
+      } finally {
+        eventFinalizing = false;
+
+        // Se o movimento voltou durante a finalização,
+        // começa outro evento automaticamente.
+        if (monitoring && latestMotionDetected) {
+          startRecording();
+        } else if (monitoring) {
+          setRecordingStatus(false);
+        }
+      }
+    })();
+  };
+
+  try {
+    recorder.start(CHUNK_INTERVAL_MS);
+
+    setRecordingStatus(true);
+
+    setStatus(
+      "recordingStatus",
+      "Gravando evento..."
+    );
+
+  } catch (error) {
+    console.error(
+      "Não foi possível iniciar a gravação:",
+      error
+    );
+
+    recording = false;
+    eventRecorder = null;
+    eventChunks = [];
+
+    setStatus(
+      "recordingStatus",
+      "Erro ao iniciar gravação."
     );
   }
 }
+
+function finishRecording() {
+  if (
+    !recording ||
+    !eventRecorder ||
+    eventRecorder.state === "inactive"
+  ) {
+    return;
+  }
+
+  const recorder = eventRecorder;
+
+  recording = false;
+  eventFinalizing = true;
+
+  setStatus(
+    "recordingStatus",
+    "Finalizando vídeo..."
+  );
+
+  try {
+    // O navegador entrega o último segmento antes
+    // de disparar o evento stop.
+    recorder.stop();
+
+  } catch (error) {
+    console.error(
+      "Erro ao encerrar gravador:",
+      error
+    );
+
+    eventFinalizing = false;
+  }
+}
+
+/* =========================================
+   DETECÇÃO DE MOVIMENTO
+========================================= */
 
 /* =========================================
    DETECÇÃO DE MOVIMENTO
@@ -997,40 +1055,71 @@ function detectMotion() {
       averageDifference > MOTION_THRESHOLD &&
       changedPercentage > CHANGED_PERCENTAGE_THRESHOLD;
 
+    latestMotionDetected = movementDetected;
+
     if (movementDetected) {
       lastMotionAt = Date.now();
 
       setMotionIndicator(true);
 
-      if (!recording) {
-        startRecording();
-      }
-
       setStatus(
         "motionStatus",
         "Movimento detectado!"
       );
+
+      if (!recording && !eventFinalizing) {
+        startRecording();
+      }
+
+      if (recording) {
+        setStatus(
+          "recordingStatus",
+          "Gravando — movimento detectado."
+        );
+      }
+
     } else {
       setMotionIndicator(false);
 
-      if (!recording) {
+      if (recording) {
+        const inactiveSeconds =
+          (Date.now() - lastMotionAt) / 1000;
+
+        const remainingSeconds = Math.max(
+          0,
+          Math.ceil(
+            INACTIVITY_SECONDS - inactiveSeconds
+          )
+        );
+
+        if (remainingSeconds > 0) {
+          setStatus(
+            "recordingStatus",
+            "Gravando — encerra em " +
+            remainingSeconds +
+            " segundo(s) sem movimento."
+          );
+        }
+
+        if (inactiveSeconds >= INACTIVITY_SECONDS) {
+          finishRecording();
+        }
+
+      } else if (!eventFinalizing) {
         setStatus(
           "motionStatus",
           "Monitorando ambiente."
         );
+
+        setRecordingStatus(false);
       }
     }
 
-    if (recording) {
-      const inactiveSeconds =
-        (Date.now() - lastMotionAt) / 1000;
-
-      if (inactiveSeconds >= INACTIVITY_SECONDS) {
-        finishRecording();
-      }
-    }
   } catch (error) {
-    console.error("Erro na detecção:", error);
+    console.error(
+      "Erro na detecção de movimento:",
+      error
+    );
   }
 }
 
@@ -1054,47 +1143,21 @@ async function startMonitoring() {
 
     await startCamera();
 
-    preBuffer = [];
-    eventChunks = [];
     previousFrame = null;
 
     recording = false;
-    finalizeOnStop = false;
+    eventFinalizing = false;
+    latestMotionDetected = false;
 
-    startCaptureRecorder();
+    eventRecorder = null;
+    eventChunks = [];
 
-    monitoring = true;
+    startRecordingDetection();
 
-    motionTimer = setInterval(
-      detectMotion,
-      MOTION_INTERVAL
-    );
-
-    setMonitoringBadge(true);
-
-    setStatus(
-      "motionStatus",
-      "Monitorando ambiente."
-    );
-
-    setRecordingStatus(false);
-
-    updateButtons();
-
-    await updateStorageDisplay();
   } catch (error) {
     console.error(error);
 
     monitoring = false;
-
-    if (
-      mediaRecorder &&
-      mediaRecorder.state !== "inactive"
-    ) {
-      mediaRecorder.stop();
-    }
-
-    mediaRecorder = null;
 
     stopCamera();
 
@@ -1109,71 +1172,57 @@ async function startMonitoring() {
   }
 }
 
+function startRecordingDetection() {
+  monitoring = true;
+
+  motionTimer = setInterval(
+    detectMotion,
+    MOTION_INTERVAL
+  );
+
+  setMonitoringBadge(true);
+
+  setStatus(
+    "motionStatus",
+    "Monitorando ambiente."
+  );
+
+  setRecordingStatus(false);
+
+  updateButtons();
+
+  updateStorageDisplay();
+}
+
 /* =========================================
    PARAR MONITORAMENTO
 ========================================= */
 
 async function stopRecorder() {
-  const recorder = mediaRecorder;
+  const recorder = eventRecorder;
 
-  if (!recorder) {
-    return;
+  if (
+    recorder &&
+    recorder.state !== "inactive"
+  ) {
+    recording = false;
+    eventFinalizing = true;
+
+    const stopped = new Promise(resolve => {
+      recorder.addEventListener(
+        "stop",
+        resolve,
+        { once: true }
+      );
+    });
+
+    recorder.stop();
+
+    await stopped;
   }
 
-  const shouldSaveEvent = recording;
-
-  recording = false;
-  finalizeOnStop = shouldSaveEvent;
-
-  await new Promise(resolve => {
-    const finish = async () => {
-      try {
-        if (finalizeOnStop && eventChunks.length > 0) {
-          finalizeOnStop = false;
-
-          const chunks = eventChunks.slice();
-
-          eventChunks = [];
-
-          const durationSeconds =
-            PRE_RECORD_SECONDS +
-            Math.max(0, (Date.now() - eventStartedAt) / 1000);
-
-          const blob = new Blob(chunks, {
-            type: recorder.mimeType || "video/webm"
-          });
-
-          if (blob.size > 0) {
-            await queueRecordingSave(
-              blob,
-              durationSeconds,
-              eventStartedAt
-            );
-          }
-        }
-      } catch (error) {
-        console.error("Erro ao finalizar gravação:", error);
-      } finally {
-        resolve();
-      }
-    };
-
-    recorder.addEventListener(
-      "stop",
-      finish,
-      { once: true }
-    );
-
-    if (recorder.state !== "inactive") {
-      recorder.stop();
-    } else {
-      finish();
-    }
-  });
-
-  if (mediaRecorder === recorder) {
-    mediaRecorder = null;
-  }
+  // Espera o salvamento completo do último evento.
+  await eventFinalizePromise;
 }
 
 async function stopMonitoring() {
@@ -1182,6 +1231,7 @@ async function stopMonitoring() {
   }
 
   monitoring = false;
+  latestMotionDetected = false;
 
   if (motionTimer) {
     clearInterval(motionTimer);
@@ -1192,9 +1242,13 @@ async function stopMonitoring() {
 
   stopCamera();
 
-  preBuffer = [];
-  eventChunks = [];
   previousFrame = null;
+
+  eventChunks = [];
+  eventRecorder = null;
+
+  recording = false;
+  eventFinalizing = false;
 
   setMotionIndicator(false);
   setMonitoringBadge(false);
@@ -1204,9 +1258,7 @@ async function stopMonitoring() {
     "Detecção de movimento desligada."
   );
 
-  if (!recording) {
-    setRecordingStatus(false);
-  }
+  setRecordingStatus(false);
 
   updateButtons();
 
