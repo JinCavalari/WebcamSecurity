@@ -516,25 +516,14 @@ async function saveRecording(blob, durationSeconds, createdAt) {
       size: blob.size,
       type: blob.type
     };
-
-    await insertRecording(metadata, blob);
-
-   // Tenta iniciar o download automaticamente.
-   try {
-     downloadBlob(blob, metadata.name);
-   } catch (downloadError) {
-     console.warn(
-       "Download automático não permitido pelo navegador:",
-       downloadError
-     );
-   }
+      await insertRecording(metadata, blob);
+      
+      setStatus(
+        "recordingStatus",
+        "Evento salvo localmente: " + metadata.name
+      );
    
-   setStatus(
-     "recordingStatus",
-     "Evento salvo: " + metadata.name
-   );
-   
-   await refreshRecordings();
+      await refreshRecordings();
   } catch (error) {
     if (
       error.name === "QuotaExceededError" ||
