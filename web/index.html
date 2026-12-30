@@ -13,6 +13,7 @@
 </head>
 <body>
   <main class="container">
+
     <header class="topbar">
       <div>
         <span class="eyebrow">MONITORAMENTO LOCAL</span>
@@ -27,24 +28,22 @@
 
     <section class="panel">
       <div class="section-heading">
-        <h2>Gravações</h2>
-        <div class="controls">
-          <button id="downloadAllButton" class="secondary">
-            Baixar todas
-          </button>
-          <button id="refreshButton" class="small-button">
-            Atualizar
-          </button>
-        </div>
+        <h2>Monitoramento</h2>
       </div>
 
       <div class="preview-wrap">
         <video id="preview" autoplay muted playsinline></video>
+
         <div id="placeholder" class="placeholder">
           <span class="camera-icon">📷</span>
           <strong>Câmera desligada</strong>
           <small>Inicie o monitoramento para ativar a câmera.</small>
         </div>
+
+        <div id="timestampOverlay" class="timestamp-overlay">
+          00/00/0000 00:00:00
+        </div>
+
         <div id="motionIndicator" class="motion-indicator">
           MOVIMENTO DETECTADO
         </div>
@@ -55,10 +54,12 @@
           <small>Estado da câmera</small>
           <strong id="cameraStatus">Desligada</strong>
         </div>
+
         <div>
           <small>Detecção</small>
           <strong id="motionStatus">Inativa</strong>
         </div>
+
         <div>
           <small>Gravação</small>
           <strong id="recordingStatus">Parada</strong>
@@ -69,14 +70,16 @@
         <button id="startButton" class="primary">
           Iniciar monitoramento
         </button>
+
         <button id="stopButton" class="secondary" disabled>
           Parar
         </button>
       </div>
 
       <p class="hint">
-        A gravação começa automaticamente quando houver movimento e termina
-        após 5 segundos sem movimento. Os vídeos incluem áudio.
+        A gravação começa automaticamente quando houver movimento
+        e termina após 3 segundos sem movimento. Os vídeos incluem áudio.
+        Não existe pré-gravação.
       </p>
     </section>
 
@@ -102,17 +105,30 @@
       <p id="persistenceStatus" class="hint">
         A persistência do armazenamento será solicitada ao iniciar o monitoramento.
       </p>
+
+      <p class="hint">
+        Ao atingir o limite, o aplicativo deverá excluir as gravações
+        mais antigas para liberar espaço para novas gravações.
+      </p>
     </section>
 
     <section class="panel">
       <div class="section-heading">
-        <h2>Gravações</h2>
-        <button id="refreshButton" class="small-button">
-          Atualizar
-        </button>
+        <h2>Biblioteca de gravações</h2>
+
+        <div class="controls">
+          <button id="downloadAllButton" class="secondary">
+            Baixar todas
+          </button>
+
+          <button id="refreshButton" class="small-button">
+            Atualizar
+          </button>
+        </div>
       </div>
 
       <p id="recordingsCount">Nenhuma gravação encontrada.</p>
+
       <ul id="recordingsList" class="recordings">
         <li class="empty">Nenhuma gravação salva.</li>
       </ul>
@@ -126,37 +142,48 @@
           <small>Resolução</small>
           <strong>640 × 480</strong>
         </div>
+
         <div>
           <small>Áudio</small>
           <strong>Ativado</strong>
         </div>
+
         <div>
           <small>Pré-gravação</small>
-          <strong>5 segundos</strong>
+          <strong>Desativada</strong>
         </div>
+
         <div>
           <small>Encerramento</small>
-          <strong>5 segundos sem movimento</strong>
+          <strong>3 segundos sem movimento</strong>
         </div>
+
         <div>
           <small>Armazenamento</small>
-          <strong>10 GB</strong>
+          <strong>Até 10 GB</strong>
         </div>
+
         <div>
           <small>Gerenciamento</small>
-          <strong>Exclusão dos mais antigos</strong>
+          <strong>Exclusão das gravações mais antigas</strong>
+        </div>
+
+        <div>
+          <small>Data e horário</small>
+          <strong>Exibição com segundos</strong>
         </div>
       </div>
 
       <p class="hint">
-        As gravações ficam no armazenamento do navegador neste dispositivo.
-        Nenhum vídeo é enviado para a nuvem.
+        As gravações ficam armazenadas localmente no navegador deste
+        dispositivo. Nenhum vídeo é enviado para a nuvem.
       </p>
     </section>
 
     <footer>
       WebCam Security — Monitoramento local
     </footer>
+
   </main>
 
   <script src="js/app.js"></script>
