@@ -124,6 +124,25 @@ video.visible {
   display: none;
 }
 
+.camera-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.camera-selector label {
+  font-weight: 600;
+}
+
+.camera-selector select {
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #ccc;
+  font-size: 16px;
+}
+
 .camera-icon {
   font-size: 42px;
   color: #6d8db6;
