@@ -733,12 +733,72 @@ async function refreshRecordings() {
    CÂMERA E MICROFONE
 ========================================= */
 
+
+async function loadCameras() {
+  const select = $("cameraSelect");
+
+  if (!select || !navigator.mediaDevices?.enumerateDevices) {
+    return;
+  }
+
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+
+    availableCameras = devices.filter(
+      device => device.kind === "videoinput"
+    );
+
+    const previousSelection = selectedCameraId;
+
+    select.innerHTML = "";
+
+    availableCameras.forEach((camera, index) => {
+      const option = document.createElement("option");
+
+      option.value = camera.deviceId;
+      option.textContent =
+        camera.label || `Câmera ${index + 1}`;
+
+      select.appendChild(option);
+    });
+
+    if (
+      previousSelection &&
+      availableCameras.some(
+        camera => camera.deviceId === previousSelection
+      )
+    ) {
+      select.value = previousSelection;
+    } else {
+      selectedCameraId = "";
+      select.value = "";
+    }
+
+  } catch (error) {
+    console.error("Erro ao listar câmeras:", error);
+  }
+}
+
 async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error(
-      "Seu navegador não oferece suporte à câmera. Use o site em HTTPS."
+      "Seu navegador não oferece suporte à câmera. Use HTTPS."
     );
   }
+
+  const videoConstraints = selectedCameraId
+    ? {
+        deviceId: { exact: selectedCameraId },
+        width: { ideal: VIDEO_WIDTH },
+        height: { ideal: VIDEO_HEIGHT },
+        frameRate: { ideal: 15, max: 20 }
+      }
+    : {
+        width: { ideal: VIDEO_WIDTH },
+        height: { ideal: VIDEO_HEIGHT },
+        frameRate: { ideal: 15, max: 20 },
+        facingMode: { ideal: "environment" }
+      };
 
   mediaStream = await navigator.mediaDevices.getUserMedia({
     audio: {
@@ -746,12 +806,7 @@ async function startCamera() {
       noiseSuppression: false,
       autoGainControl: false
     },
-    video: {
-      width: { ideal: VIDEO_WIDTH },
-      height: { ideal: VIDEO_HEIGHT },
-      frameRate: { ideal: 15, max: 20 },
-      facingMode: { ideal: "environment" }
-    }
+    video: videoConstraints
   });
 
   video.srcObject = mediaStream;
@@ -761,8 +816,11 @@ async function startCamera() {
   video.classList.add("visible");
   $("placeholder").classList.add("hidden");
 
+  await loadCameras();
+
   setStatus("cameraStatus", "Câmera e microfone ativos.");
 }
+
 
 function stopCamera() {
   if (mediaStream) {
@@ -1299,6 +1357,11 @@ window.addEventListener("appinstalled", () => {
    EVENTOS DA INTERFACE
 ========================================= */
 
+
+$("cameraSelect").addEventListener("change", event => {
+  selectedCameraId = event.target.value;
+});
+
 $("downloadAllButton").addEventListener(
   "click",
   downloadAllRecordings
@@ -1330,6 +1393,8 @@ async function initializeApp() {
 
   try {
     await openDatabase();
+
+    await loadCameras();
 
     await updateStorageDisplay();
     await refreshRecordings();
