@@ -812,6 +812,11 @@ async function startCamera() {
   video.srcObject = mediaStream;
 
   await video.play();
+  drawOutputFrame();
+  const settings = mediaStream.getVideoTracks()[0].getSettings();
+
+  outputCanvas.width = settings.width || video.videoWidth;
+  outputCanvas.height = settings.height || video.videoHeight;
 
   video.classList.add("visible");
   $("placeholder").classList.add("hidden");
@@ -824,11 +829,15 @@ async function startCamera() {
 
 function stopCamera() {
   if (mediaStream) {
-    mediaStream.getTracks().forEach(track => {
-      track.stop();
-    });
+     if (outputAnimationFrame !== null) {
+         cancelAnimationFrame(outputAnimationFrame);
+         outputAnimationFrame = null;
+      }
+       mediaStream.getTracks().forEach(track => {
+         track.stop();
+       });
 
-    mediaStream = null;
+       mediaStream = null;
   }
 
   video.srcObject = null;
@@ -867,7 +876,7 @@ function startRecording() {
   let recorder;
 
   try {
-    recorder = new MediaRecorder(mediaStream, {
+    recorder = new MediaRecorder(createRecordingStream(), {
       mimeType,
       videoBitsPerSecond: 500000,
       audioBitsPerSecond: 64000
