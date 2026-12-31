@@ -29,6 +29,8 @@ const $ = id => document.getElementById(id);
 /* =========================================
    ESTADO
 ========================================= */
+let availableCameras = [];
+let selectedCameraId = "";
 
 let mediaStream = null;
 let mediaRecorder = null;
