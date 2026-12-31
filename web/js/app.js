@@ -67,6 +67,75 @@ const canvasContext = canvas.getContext("2d", {
 canvas.width = 160;
 canvas.height = 120;
 
+
+const outputCanvas = document.createElement("canvas");
+const outputContext = outputCanvas.getContext("2d");
+
+outputCanvas.width = VIDEO_WIDTH;
+outputCanvas.height = VIDEO_HEIGHT;
+
+let outputAnimationFrame = null;
+
+function drawTimestamp() {
+  const now = new Date();
+
+  const date = now.toLocaleDateString("pt-BR");
+  const time = now.toLocaleTimeString("pt-BR", {
+    hour12: false
+  });
+
+  const text = `${date} ${time}`;
+
+  outputContext.font = "bold 18px Arial";
+
+  const textWidth = outputContext.measureText(text).width;
+
+  const x = 12;
+  const y = VIDEO_HEIGHT - 15;
+
+  outputContext.fillStyle = "rgba(0, 0, 0, 0.65)";
+  outputContext.fillRect(
+    5,
+    VIDEO_HEIGHT - 38,
+    textWidth + 20,
+    30
+  );
+
+  outputContext.fillStyle = "#ffffff";
+  outputContext.fillText(text, x, y);
+}
+
+function drawOutputFrame() {
+  if (!mediaStream || !video.videoWidth) {
+    return;
+  }
+
+  outputContext.drawImage(
+    video,
+    0,
+    0,
+    VIDEO_WIDTH,
+    VIDEO_HEIGHT
+  );
+
+  drawTimestamp();
+
+  outputAnimationFrame =
+    requestAnimationFrame(drawOutputFrame);
+}
+
+function createRecordingStream() {
+  const videoStream = outputCanvas.captureStream(15);
+
+  const tracks = [
+    ...videoStream.getVideoTracks(),
+    ...mediaStream.getAudioTracks()
+  ];
+
+  return new MediaStream(tracks);
+}
+
+
 /* =========================================
    INTERFACE
 ========================================= */
