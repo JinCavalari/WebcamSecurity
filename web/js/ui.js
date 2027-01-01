@@ -42,7 +42,6 @@ function setRecordingStatus(active) {
 
 async function initializeApp() {
     updateButtons();
-
     setMonitoringBadge(false);
 
     try {
@@ -53,17 +52,25 @@ async function initializeApp() {
         await updateStorageDisplay();
         await refreshRecordings();
 
-        setStatus(
-            "cameraStatus",
-            "Câmera desligada."
-        );
+        setStatus("cameraStatus", "Iniciando câmera...");
+
+        try {
+            await startCamera();
+        } catch (cameraError) {
+            console.error("Erro ao iniciar câmera:", cameraError);
+
+            setStatus(
+                "cameraStatus",
+                "Não foi possível iniciar a câmera: " + cameraError.message
+            );
+        }
+
     } catch (error) {
         console.error(error);
 
         setStatus(
             "storageStatus",
-            "Não foi possível inicializar o armazenamento: " +
-            error.message
+            "Erro ao inicializar armazenamento: " + error.message
         );
     }
 }

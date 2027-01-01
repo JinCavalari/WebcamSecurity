@@ -117,8 +117,6 @@ async function stopMonitoring() {
 
 	await stopRecorder();
 
-	stopCamera();
-
 	previousFrame = null;
 
 	eventChunks = [];
