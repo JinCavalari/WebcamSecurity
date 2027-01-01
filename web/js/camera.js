@@ -1,248 +1,337 @@
 "use strict";
 
+/* =========================================
+   CANVAS DE SAÍDA
+========================================= */
 
 function configureOutputCanvas() {
-   const sourceWidth = video.videoWidth;
-   const sourceHeight = video.videoHeight;
+	const sourceWidth = cameraVideo.videoWidth;
+	const sourceHeight = cameraVideo.videoHeight;
 
-   if (!sourceWidth || !sourceHeight) {
-      throw new Error("Não foi possível identificar a resolução da câmera.");
-   }
+	if (!sourceWidth || !sourceHeight) {
+		throw new Error(
+			"Não foi possível identificar a resolução da câmera."
+		);
+	}
 
-   const scale = Math.min(
-      1,
-      OUTPUT_MAX_WIDTH / sourceWidth
-   );
+	const scale = Math.min(
+		1,
+		OUTPUT_MAX_WIDTH / sourceWidth
+	);
 
-   outputCanvas.width = Math.round(sourceWidth * scale);
-   outputCanvas.height = Math.round(sourceHeight * scale);
+	outputCanvas.width = Math.round(sourceWidth * scale);
+	outputCanvas.height = Math.round(sourceHeight * scale);
 
-   outputContext.imageSmoothingEnabled = true;
-   outputContext.imageSmoothingQuality = "medium";
+	outputContext.imageSmoothingEnabled = true;
+	outputContext.imageSmoothingQuality = "medium";
 
-   console.log("Resolução original:", sourceWidth, "x", sourceHeight);
-   console.log(
-      "Canvas de saída:",
-      outputCanvas.width,
-      "x",
-      outputCanvas.height
-   );
-}
+	console.log(
+		"Resolução original:",
+		sourceWidth,
+		"x",
+		sourceHeight
+	);
 
-function drawTimestamp() {
-   const now = new Date();
-
-   const date = now.toLocaleDateString("pt-BR");
-   const time = now.toLocaleTimeString("pt-BR", {
-      hour12: false
-   });
-
-   const text = `${date} ${time}`;
-
-   const fontSize = Math.max(
-      16,
-      Math.round(outputCanvas.width * 0.018)
-   );
-
-   outputContext.font = `bold ${fontSize}px Arial`;
-
-   const textWidth = outputContext.measureText(text).width;
-
-   const padding = Math.round(fontSize * 0.5);
-   const boxHeight = fontSize + padding * 2;
-
-   const x = padding;
-   const y = outputCanvas.height - padding;
-
-   outputContext.fillStyle = "rgba(0, 0, 0, 0.65)";
-
-   outputContext.fillRect(
-      5,
-      outputCanvas.height - boxHeight - 5,
-      textWidth + padding * 2,
-      boxHeight
-   );
-
-   outputContext.fillStyle = "#ffffff";
-
-   outputContext.fillText(
-      text,
-      x + padding,
-      y - padding
-   );
-}
-function drawOutputFrame() {
-   if (
-      !mediaStream ||
-      video.readyState < 2 ||
-      !outputCanvas.width ||
-      !outputCanvas.height
-   ) {
-      outputAnimationFrame =
-         requestAnimationFrame(drawOutputFrame);
-      return;
-   }
-
-   try {
-      outputContext.drawImage(
-         video,
-         0,
-         0,
-         outputCanvas.width,
-         outputCanvas.height
-      );
-
-      drawTimestamp();
-
-   } catch (error) {
-      console.warn("Falha ao atualizar quadro:", error);
-   }
-
-   outputAnimationFrame =
-      requestAnimationFrame(drawOutputFrame);
-}
-
-function createRecordingStream() {
-   const videoStream = outputCanvas.captureStream(OUTPUT_FPS);
-
-   const tracks = [
-      ...videoStream.getVideoTracks(),
-      ...mediaStream.getAudioTracks()
-   ];
-
-   return new MediaStream(tracks);
+	console.log(
+		"Resolução de saída:",
+		outputCanvas.width,
+		"x",
+		outputCanvas.height
+	);
 }
 
 /* =========================================
-   CÂMERA E MICROFONE
+   MARCAÇÃO DE DATA E HORA
+========================================= */
+
+function drawTimestamp() {
+	const now = new Date();
+
+	const date = now.toLocaleDateString("pt-BR");
+	const time = now.toLocaleTimeString("pt-BR", {
+		hour12: false
+	});
+
+	const text = `${date} ${time}`;
+
+	const fontSize = Math.max(
+		16,
+		Math.round(outputCanvas.width * 0.018)
+	);
+
+	outputContext.font = `bold ${fontSize}px Arial`;
+
+	const textWidth = outputContext.measureText(text).width;
+
+	const padding = Math.round(fontSize * 0.5);
+	const boxHeight = fontSize + padding * 2;
+
+	const x = padding;
+	const y = outputCanvas.height - padding;
+
+	outputContext.fillStyle = "rgba(0, 0, 0, 0.65)";
+
+	outputContext.fillRect(
+		5,
+		outputCanvas.height - boxHeight - 5,
+		textWidth + padding * 2,
+		boxHeight
+	);
+
+	outputContext.fillStyle = "#ffffff";
+
+	outputContext.fillText(
+		text,
+		x + padding,
+		y - padding
+	);
+}
+
+/* =========================================
+   ATUALIZAÇÃO DO CANVAS
+========================================= */
+
+function drawOutputFrame() {
+	if (
+		!mediaStream ||
+		cameraVideo.readyState < 2 ||
+		!outputCanvas.width ||
+		!outputCanvas.height
+	) {
+		outputAnimationFrame =
+			requestAnimationFrame(drawOutputFrame);
+
+		return;
+	}
+
+	try {
+		outputContext.drawImage(
+			cameraVideo,
+			0,
+			0,
+			outputCanvas.width,
+			outputCanvas.height
+		);
+
+		drawTimestamp();
+
+	} catch (error) {
+		console.warn(
+			"Falha ao atualizar quadro:",
+			error
+		);
+	}
+
+	outputAnimationFrame =
+		requestAnimationFrame(drawOutputFrame);
+}
+
+/* =========================================
+   FLUXO PARA GRAVAÇÃO
+========================================= */
+
+function createRecordingStream() {
+	const videoStream = outputCanvas.captureStream(OUTPUT_FPS);
+
+	const tracks = [
+		...videoStream.getVideoTracks(),
+		...mediaStream.getAudioTracks()
+	];
+
+	return new MediaStream(tracks);
+}
+
+/* =========================================
+   LISTAGEM DE CÂMERAS
 ========================================= */
 
 async function loadCameras() {
-   const select = $("cameraSelect");
+	const select = $("cameraSelect");
 
-   if (!select || !navigator.mediaDevices?.enumerateDevices) {
-      return;
-   }
+	if (!select || !navigator.mediaDevices?.enumerateDevices) {
+		return;
+	}
 
-   try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
+	try {
+		const devices =
+			await navigator.mediaDevices.enumerateDevices();
 
-      availableCameras = devices.filter(
-         device => device.kind === "videoinput"
-      );
+		availableCameras = devices.filter(
+			device => device.kind === "videoinput"
+		);
 
-      const previousSelection = selectedCameraId;
+		const previousSelection = selectedCameraId;
 
-      select.innerHTML = "";
+		select.innerHTML = "";
 
-      availableCameras.forEach((camera, index) => {
-         const option = document.createElement("option");
+		availableCameras.forEach((camera, index) => {
+			const option = document.createElement("option");
 
-         option.value = camera.deviceId;
-         option.textContent =
-            camera.label || `Câmera ${index + 1}`;
+			option.value = camera.deviceId;
+			option.textContent =
+				camera.label || `Câmera ${index + 1}`;
 
-         select.appendChild(option);
-      });
+			select.appendChild(option);
+		});
 
-      if (
-         previousSelection &&
-         availableCameras.some(
-            camera => camera.deviceId === previousSelection
-         )
-      ) {
-         select.value = previousSelection;
-      } else {
-         selectedCameraId = "";
-         select.value = "";
-      }
+		if (
+			previousSelection &&
+			availableCameras.some(
+				camera => camera.deviceId === previousSelection
+			)
+		) {
+			select.value = previousSelection;
+		} else {
+			selectedCameraId = "";
 
-   } catch (error) {
-      console.error("Erro ao listar câmeras:", error);
-   }
+			if (availableCameras.length > 0) {
+				select.selectedIndex = 0;
+				selectedCameraId = select.value;
+			}
+		}
+
+	} catch (error) {
+		console.error(
+			"Erro ao listar câmeras:",
+			error
+		);
+	}
 }
 
+/* =========================================
+   INICIAR CÂMERA
+========================================= */
 
 async function startCamera() {
-   if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error(
-         "Seu navegador não oferece suporte à câmera. Use HTTPS."
-      );
-   }
+	if (mediaStream) {
+		return;
+	}
 
-   const videoConstraints = {
-      width: { ideal: CAMERA_IDEAL_WIDTH },
-      height: { ideal: CAMERA_IDEAL_HEIGHT },
-      frameRate: { ideal: OUTPUT_FPS, max: 20 }
-   };
+	if (!navigator.mediaDevices?.getUserMedia) {
+		throw new Error(
+			"Seu navegador não oferece suporte à câmera. Use HTTPS."
+		);
+	}
 
-   if (selectedCameraId) {
-      videoConstraints.deviceId = {
-         exact: selectedCameraId
-      };
-   } else {
-      videoConstraints.facingMode = {
-         ideal: "environment"
-      };
-   }
+	const videoConstraints = {
+		width: { ideal: CAMERA_IDEAL_WIDTH },
+		height: { ideal: CAMERA_IDEAL_HEIGHT },
+		frameRate: { ideal: OUTPUT_FPS, max: 20 }
+	};
 
-   mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-         echoCancellation: false,
-         noiseSuppression: false,
-         autoGainControl: false
-      },
-      video: videoConstraints
-   });
+	if (selectedCameraId) {
+		videoConstraints.deviceId = {
+			exact: selectedCameraId
+		};
+	} else {
+		videoConstraints.facingMode = {
+			ideal: "environment"
+		};
+	}
 
-   video.srcObject = mediaStream;
+	try {
+		mediaStream = await navigator.mediaDevices.getUserMedia({
+			audio: {
+				echoCancellation: false,
+				noiseSuppression: false,
+				autoGainControl: false
+			},
+			video: videoConstraints
+		});
 
-   await video.play();
+		cameraVideo.srcObject = mediaStream;
 
-   // Aguarda a resolução real da câmera.
-   if (!video.videoWidth || !video.videoHeight) {
-      await new Promise(resolve => {
-         video.addEventListener("loadedmetadata", resolve, {
-            once: true
-         });
-      });
-   }
+		await cameraVideo.play();
 
-   configureOutputCanvas();
+		if (
+			!cameraVideo.videoWidth ||
+			!cameraVideo.videoHeight
+		) {
+			await new Promise((resolve, reject) => {
+				cameraVideo.addEventListener(
+					"loadedmetadata",
+					resolve,
+					{ once: true }
+				);
 
-   video.classList.add("visible");
-   $("placeholder").classList.add("hidden");
+				cameraVideo.addEventListener(
+					"error",
+					reject,
+					{ once: true }
+				);
+			});
+		}
 
-   await loadCameras();
+		configureOutputCanvas();
 
-   drawOutputFrame();
+		// Inicia o desenho do canvas.
+		drawOutputFrame();
 
-   const settings = mediaStream.getVideoTracks()[0].getSettings();
+		// O preview recebe o próprio canvas de saída.
+		previewStream = outputCanvas.captureStream(OUTPUT_FPS);
 
-   setStatus(
-      "cameraStatus",
-      `Câmera ativa: ${settings.width} × ${settings.height}. Gravação: ${outputCanvas.width} × ${outputCanvas.height}.`
-   );
+		video.srcObject = previewStream;
+		video.muted = true;
+		video.playsInline = true;
+
+		await video.play();
+
+		video.classList.add("visible");
+		$("placeholder").classList.add("hidden");
+
+		await loadCameras();
+
+		const settings =
+			mediaStream.getVideoTracks()[0].getSettings();
+
+		setStatus(
+			"cameraStatus",
+			`Câmera ativa: ${settings.width} × ${settings.height}. Preview e gravação: ${outputCanvas.width} × ${outputCanvas.height}.`
+		);
+
+	} catch (error) {
+		stopCamera();
+		throw error;
+	}
 }
 
-
+/* =========================================
+   DESLIGAR CÂMERA
+========================================= */
 
 function stopCamera() {
-   if (mediaStream) {
-      if (outputAnimationFrame !== null) {
-         cancelAnimationFrame(outputAnimationFrame);
-         outputAnimationFrame = null;
-      }
-      mediaStream.getTracks().forEach(track => {
-         track.stop();
-      });
+	if (outputAnimationFrame !== null) {
+		cancelAnimationFrame(outputAnimationFrame);
+		outputAnimationFrame = null;
+	}
 
-      mediaStream = null;
-   }
+	if (previewStream) {
+		previewStream.getTracks().forEach(track => {
+			track.stop();
+		});
 
-   video.srcObject = null;
-   video.classList.remove("visible");
-   $("placeholder").classList.remove("hidden");
+		previewStream = null;
+	}
 
-   setStatus("cameraStatus", "Câmera desligada.");
+	if (mediaStream) {
+		mediaStream.getTracks().forEach(track => {
+			track.stop();
+		});
+
+		mediaStream = null;
+	}
+
+	cameraVideo.pause();
+	cameraVideo.srcObject = null;
+
+	video.pause();
+	video.srcObject = null;
+
+	video.classList.remove("visible");
+	$("placeholder").classList.remove("hidden");
+
+	setStatus(
+		"cameraStatus",
+		"Câmera desligada."
+	);
 }

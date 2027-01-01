@@ -5,34 +5,34 @@
 ========================================= */
 
 function setStatus(id, message) {
-	const element = $(id);
+    const element = $(id);
 
-	if (element) {
-		element.textContent = message;
-	}
+    if (element) {
+        element.textContent = message;
+    }
 }
 
 function updateButtons() {
-	$("startButton").disabled = monitoring;
-	$("stopButton").disabled = !monitoring;
+    $("startButton").disabled = monitoring;
+    $("stopButton").disabled = !monitoring;
 }
 
 function setMonitoringBadge(active) {
-	const badge = $("monitorBadge");
+    const badge = $("monitorBadge");
 
-	badge.textContent = active ? "Monitorando" : "Desligado";
-	badge.classList.toggle("active", active);
+    badge.textContent = active ? "Monitorando" : "Desligado";
+    badge.classList.toggle("active", active);
 }
 
 function setMotionIndicator(active) {
-	$("motionIndicator").classList.toggle("show", active);
+    $("motionIndicator").classList.toggle("show", active);
 }
 
 function setRecordingStatus(active) {
-	setStatus(
-		"recordingStatus",
-		active ? "Gravando evento..." : "Aguardando movimento"
-	);
+    setStatus(
+        "recordingStatus",
+        active ? "Gravando evento..." : "Aguardando movimento"
+    );
 }
 
 
@@ -72,28 +72,51 @@ async function initializeApp() {
    EVENTOS DA INTERFACE
 ========================================= */
 
-$("cameraSelect").addEventListener("change", event => {
-	selectedCameraId = event.target.value;
+$("cameraSelect").addEventListener("change", async event => {
+    selectedCameraId = event.target.value;
+
+    try {
+        // Se estiver monitorando, encerra primeiro.
+        if (monitoring) {
+            await stopMonitoring();
+        } else {
+            stopCamera();
+        }
+
+        // Reinicia usando a câmera selecionada.
+        await startCamera();
+
+        // Descarta o quadro anterior da análise.
+        previousFrame = null;
+
+    } catch (error) {
+        console.error("Erro ao trocar câmera:", error);
+
+        setStatus(
+            "cameraStatus",
+            "Não foi possível iniciar a câmera: " + error.message
+        );
+    }
 });
 
 $("downloadAllButton").addEventListener(
-	"click",
-	downloadAllRecordings
+    "click",
+    downloadAllRecordings
 );
 
 $("startButton").addEventListener(
-	"click",
-	startMonitoring
+    "click",
+    startMonitoring
 );
 
 $("stopButton").addEventListener(
-	"click",
-	stopMonitoring
+    "click",
+    stopMonitoring
 );
 
 $("refreshButton").addEventListener(
-	"click",
-	refreshRecordings
+    "click",
+    refreshRecordings
 );
 
 document.addEventListener(

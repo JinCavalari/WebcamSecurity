@@ -9,13 +9,13 @@ function detectMotion() {
       return;
    }
 
-   if (video.readyState < 2) {
+   if (cameraVideo.readyState < 2) {
       return;
    }
 
    try {
       canvasContext.drawImage(
-         video,
+         cameraVideo,
          0,
          0,
          canvas.width,
