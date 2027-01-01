@@ -24,20 +24,6 @@ function configureOutputCanvas() {
 
 	outputContext.imageSmoothingEnabled = true;
 	outputContext.imageSmoothingQuality = "medium";
-
-	console.log(
-		"Resolução original:",
-		sourceWidth,
-		"x",
-		sourceHeight
-	);
-
-	console.log(
-		"Resolução de saída:",
-		outputCanvas.width,
-		"x",
-		outputCanvas.height
-	);
 }
 
 /* =========================================
@@ -286,7 +272,8 @@ async function startCamera() {
 
 		setStatus(
 			"cameraStatus",
-			`Câmera ativa: ${settings.width} × ${settings.height}.<br>Preview e gravação: ${outputCanvas.width} × ${outputCanvas.height}.`
+			`Câmera ativa: ${settings.width} × ${settings.height}.
+			Preview e gravação: ${outputCanvas.width} × ${outputCanvas.height}.`
 		);
 
 	} catch (error) {
