@@ -1,6 +1,7 @@
 
 "use strict";
 
+
 /* =========================================
    CONFIGURAÇÕES
 ========================================= */
@@ -643,14 +644,14 @@ async function saveRecording(blob, durationSeconds, createdAt) {
       size: blob.size,
       type: blob.type
     };
-      await insertRecording(metadata, blob);
-      
-      setStatus(
-        "recordingStatus",
-        "Evento salvo localmente: " + metadata.name
-      );
-   
-      await refreshRecordings();
+    await insertRecording(metadata, blob);
+
+    setStatus(
+      "recordingStatus",
+      "Evento salvo localmente: " + metadata.name
+    );
+
+    await refreshRecordings();
   } catch (error) {
     if (
       error.name === "QuotaExceededError" ||
@@ -971,15 +972,15 @@ async function startCamera() {
 
 function stopCamera() {
   if (mediaStream) {
-     if (outputAnimationFrame !== null) {
-         cancelAnimationFrame(outputAnimationFrame);
-         outputAnimationFrame = null;
-      }
-       mediaStream.getTracks().forEach(track => {
-         track.stop();
-       });
+    if (outputAnimationFrame !== null) {
+      cancelAnimationFrame(outputAnimationFrame);
+      outputAnimationFrame = null;
+    }
+    mediaStream.getTracks().forEach(track => {
+      track.stop();
+    });
 
-       mediaStream = null;
+    mediaStream = null;
   }
 
   video.srcObject = null;
