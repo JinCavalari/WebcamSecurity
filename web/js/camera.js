@@ -286,7 +286,7 @@ async function startCamera() {
 
 		setStatus(
 			"cameraStatus",
-			`Câmera ativa: ${settings.width} × ${settings.height}. Preview e gravação: ${outputCanvas.width} × ${outputCanvas.height}.`
+			`Câmera ativa: ${settings.width} × ${settings.height}.<br>Preview e gravação: ${outputCanvas.width} × ${outputCanvas.height}.`
 		);
 
 	} catch (error) {
