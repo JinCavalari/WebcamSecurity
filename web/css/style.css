@@ -1,4 +1,3 @@
-
 :root {
   color-scheme: dark;
   --bg: #101827;
@@ -103,7 +102,7 @@ p {
 video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: none;
 }
 
@@ -279,7 +278,7 @@ button:disabled {
   margin-top: 14px;
 }
 
-.settings-grid > div {
+.settings-grid>div {
   background: #111c2c;
   border-radius: 9px;
   padding: 10px;
