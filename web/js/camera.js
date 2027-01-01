@@ -1,5 +1,118 @@
 "use strict";
 
+
+function configureOutputCanvas() {
+   const sourceWidth = video.videoWidth;
+   const sourceHeight = video.videoHeight;
+
+   if (!sourceWidth || !sourceHeight) {
+      throw new Error("Não foi possível identificar a resolução da câmera.");
+   }
+
+   const scale = Math.min(
+      1,
+      OUTPUT_MAX_WIDTH / sourceWidth
+   );
+
+   outputCanvas.width = Math.round(sourceWidth * scale);
+   outputCanvas.height = Math.round(sourceHeight * scale);
+
+   outputContext.imageSmoothingEnabled = true;
+   outputContext.imageSmoothingQuality = "medium";
+
+   console.log("Resolução original:", sourceWidth, "x", sourceHeight);
+   console.log(
+      "Canvas de saída:",
+      outputCanvas.width,
+      "x",
+      outputCanvas.height
+   );
+}
+
+function drawTimestamp() {
+   const now = new Date();
+
+   const date = now.toLocaleDateString("pt-BR");
+   const time = now.toLocaleTimeString("pt-BR", {
+      hour12: false
+   });
+
+   const text = `${date} ${time}`;
+
+   const fontSize = Math.max(
+      16,
+      Math.round(outputCanvas.width * 0.018)
+   );
+
+   outputContext.font = `bold ${fontSize}px Arial`;
+
+   const textWidth = outputContext.measureText(text).width;
+
+   const padding = Math.round(fontSize * 0.5);
+   const boxHeight = fontSize + padding * 2;
+
+   const x = padding;
+   const y = outputCanvas.height - padding;
+
+   outputContext.fillStyle = "rgba(0, 0, 0, 0.65)";
+
+   outputContext.fillRect(
+      5,
+      outputCanvas.height - boxHeight - 5,
+      textWidth + padding * 2,
+      boxHeight
+   );
+
+   outputContext.fillStyle = "#ffffff";
+
+   outputContext.fillText(
+      text,
+      x + padding,
+      y - padding
+   );
+}
+function drawOutputFrame() {
+   if (
+      !mediaStream ||
+      video.readyState < 2 ||
+      !outputCanvas.width ||
+      !outputCanvas.height
+   ) {
+      outputAnimationFrame =
+         requestAnimationFrame(drawOutputFrame);
+      return;
+   }
+
+   try {
+      outputContext.drawImage(
+         video,
+         0,
+         0,
+         outputCanvas.width,
+         outputCanvas.height
+      );
+
+      drawTimestamp();
+
+   } catch (error) {
+      console.warn("Falha ao atualizar quadro:", error);
+   }
+
+   outputAnimationFrame =
+      requestAnimationFrame(drawOutputFrame);
+}
+
+function createRecordingStream() {
+   const videoStream = outputCanvas.captureStream(OUTPUT_FPS);
+
+   const tracks = [
+      ...videoStream.getVideoTracks(),
+      ...mediaStream.getAudioTracks()
+   ];
+
+   return new MediaStream(tracks);
+}
+
 /* =========================================
    CÂMERA E MICROFONE
 ========================================= */
