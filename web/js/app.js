@@ -147,29 +147,36 @@ function drawTimestamp() {
 }
 
 function drawOutputFrame() {
+  // Agenda o próximo quadro antes de tentar desenhar.
+  // Assim, uma falha temporária não interrompe a atualização.
+  outputAnimationFrame =
+    requestAnimationFrame(drawOutputFrame);
+
   if (
     !mediaStream ||
+    video.readyState < 2 ||
     !video.videoWidth ||
+    !video.videoHeight ||
     !outputCanvas.width ||
     !outputCanvas.height
   ) {
     return;
   }
 
-  // A proporção do canvas já corresponde à proporção da câmera.
-  // Não usar object-fit ou dimensões fixas aqui.
-  outputContext.drawImage(
-    video,
-    0,
-    0,
-    outputCanvas.width,
-    outputCanvas.height
-  );
+  try {
+    outputContext.drawImage(
+      video,
+      0,
+      0,
+      outputCanvas.width,
+      outputCanvas.height
+    );
 
-  drawTimestamp();
+    drawTimestamp();
 
-  outputAnimationFrame =
-    requestAnimationFrame(drawOutputFrame);
+  } catch (error) {
+    console.warn("Falha ao atualizar quadro:", error);
+  }
 }
 
 function createRecordingStream() {
