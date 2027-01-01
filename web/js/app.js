@@ -5,8 +5,11 @@
    CONFIGURAÇÕES
 ========================================= */
 
-const VIDEO_WIDTH = 640;
-const VIDEO_HEIGHT = 480;
+const CAMERA_IDEAL_WIDTH = 1920;
+const CAMERA_IDEAL_HEIGHT = 1440;
+
+const OUTPUT_MAX_WIDTH = 1280;
+const OUTPUT_FPS = 15;
 
 const MOTION_INTERVAL = 250;
 const MOTION_THRESHOLD = 2.5;
@@ -68,13 +71,37 @@ canvas.width = 160;
 canvas.height = 120;
 
 
+
 const outputCanvas = document.createElement("canvas");
 const outputContext = outputCanvas.getContext("2d");
 
-outputCanvas.width = VIDEO_WIDTH;
-outputCanvas.height = VIDEO_HEIGHT;
-
 let outputAnimationFrame = null;
+
+function configureOutputCanvas() {
+  const sourceWidth = video.videoWidth;
+  const sourceHeight = video.videoHeight;
+
+  if (!sourceWidth || !sourceHeight) {
+    throw new Error("Não foi possível identificar a resolução da câmera.");
+  }
+
+  // Reduz a imagem proporcionalmente, sem esticar nem cortar.
+  const scale = Math.min(
+    1,
+    OUTPUT_MAX_WIDTH / sourceWidth
+  );
+
+  outputCanvas.width = Math.round(sourceWidth * scale);
+  outputCanvas.height = Math.round(sourceHeight * scale);
+
+  console.log("Resolução original:", sourceWidth, "x", sourceHeight);
+  console.log(
+    "Resolução de gravação:",
+    outputCanvas.width,
+    "x",
+    outputCanvas.height
+  );
+}
 
 function drawTimestamp() {
   const now = new Date();
@@ -86,36 +113,57 @@ function drawTimestamp() {
 
   const text = `${date} ${time}`;
 
-  outputContext.font = "bold 18px Arial";
+  const fontSize = Math.max(
+    16,
+    Math.round(outputCanvas.width * 0.018)
+  );
+
+  outputContext.font = `bold ${fontSize}px Arial`;
 
   const textWidth = outputContext.measureText(text).width;
 
-  const x = 12;
-  const y = VIDEO_HEIGHT - 15;
+  const padding = Math.round(fontSize * 0.5);
+  const boxHeight = fontSize + padding * 2;
+
+  const x = padding;
+  const y = outputCanvas.height - padding;
 
   outputContext.fillStyle = "rgba(0, 0, 0, 0.65)";
+
   outputContext.fillRect(
     5,
-    VIDEO_HEIGHT - 38,
-    textWidth + 20,
-    30
+    outputCanvas.height - boxHeight - 5,
+    textWidth + padding * 2,
+    boxHeight
   );
 
   outputContext.fillStyle = "#ffffff";
-  outputContext.fillText(text, x, y);
+
+  outputContext.fillText(
+    text,
+    x + padding,
+    y - padding
+  );
 }
 
 function drawOutputFrame() {
-  if (!mediaStream || !video.videoWidth) {
+  if (
+    !mediaStream ||
+    !video.videoWidth ||
+    !outputCanvas.width ||
+    !outputCanvas.height
+  ) {
     return;
   }
 
+  // A proporção do canvas já corresponde à proporção da câmera.
+  // Não usar object-fit ou dimensões fixas aqui.
   outputContext.drawImage(
     video,
     0,
     0,
-    VIDEO_WIDTH,
-    VIDEO_HEIGHT
+    outputCanvas.width,
+    outputCanvas.height
   );
 
   drawTimestamp();
@@ -125,7 +173,7 @@ function drawOutputFrame() {
 }
 
 function createRecordingStream() {
-  const videoStream = outputCanvas.captureStream(15);
+  const videoStream = outputCanvas.captureStream(OUTPUT_FPS);
 
   const tracks = [
     ...videoStream.getVideoTracks(),
@@ -134,6 +182,7 @@ function createRecordingStream() {
 
   return new MediaStream(tracks);
 }
+
 
 
 /* =========================================
@@ -848,6 +897,7 @@ async function loadCameras() {
   }
 }
 
+
 async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error(
@@ -855,19 +905,21 @@ async function startCamera() {
     );
   }
 
-  const videoConstraints = selectedCameraId
-    ? {
-        deviceId: { exact: selectedCameraId },
-        width: { ideal: VIDEO_WIDTH },
-        height: { ideal: VIDEO_HEIGHT },
-        frameRate: { ideal: 15, max: 20 }
-      }
-    : {
-        width: { ideal: VIDEO_WIDTH },
-        height: { ideal: VIDEO_HEIGHT },
-        frameRate: { ideal: 15, max: 20 },
-        facingMode: { ideal: "environment" }
-      };
+  const videoConstraints = {
+    width: { ideal: CAMERA_IDEAL_WIDTH },
+    height: { ideal: CAMERA_IDEAL_HEIGHT },
+    frameRate: { ideal: OUTPUT_FPS, max: 20 }
+  };
+
+  if (selectedCameraId) {
+    videoConstraints.deviceId = {
+      exact: selectedCameraId
+    };
+  } else {
+    videoConstraints.facingMode = {
+      ideal: "environment"
+    };
+  }
 
   mediaStream = await navigator.mediaDevices.getUserMedia({
     audio: {
@@ -881,19 +933,33 @@ async function startCamera() {
   video.srcObject = mediaStream;
 
   await video.play();
-  drawOutputFrame();
-  const settings = mediaStream.getVideoTracks()[0].getSettings();
 
-  outputCanvas.width = settings.width || video.videoWidth;
-  outputCanvas.height = settings.height || video.videoHeight;
+  // Aguarda a resolução real da câmera.
+  if (!video.videoWidth || !video.videoHeight) {
+    await new Promise(resolve => {
+      video.addEventListener("loadedmetadata", resolve, {
+        once: true
+      });
+    });
+  }
+
+  configureOutputCanvas();
 
   video.classList.add("visible");
   $("placeholder").classList.add("hidden");
 
   await loadCameras();
 
-  setStatus("cameraStatus", "Câmera e microfone ativos.");
+  drawOutputFrame();
+
+  const settings = mediaStream.getVideoTracks()[0].getSettings();
+
+  setStatus(
+    "cameraStatus",
+    `Câmera ativa: ${settings.width} × ${settings.height}. Gravação: ${outputCanvas.width} × ${outputCanvas.height}.`
+  );
 }
+
 
 
 function stopCamera() {
@@ -947,7 +1013,7 @@ function startRecording() {
   try {
     recorder = new MediaRecorder(createRecordingStream(), {
       mimeType,
-      videoBitsPerSecond: 500000,
+      videoBitsPerSecond: 1200000,
       audioBitsPerSecond: 64000
     });
   } catch (error) {
