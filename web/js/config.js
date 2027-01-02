@@ -1,6 +1,6 @@
 "use strict";
 
-console.log("Webcam Security - v1.0.2");
+console.log("Webcam Security - v1.0.3");
 
 /* =========================================
    CONFIGURAÇÕES
