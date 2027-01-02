@@ -2,204 +2,204 @@
 <html lang="pt-BR">
 
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#172033">
-  <meta name="description" content="Monitoramento de ambiente com detecção de movimento e gravação local">
-  <link rel="icon" type="image/x-icon" href="assets/icon.svg">
-  <title>WebCam Security</title>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="theme-color" content="#172033">
+	<meta name="description" content="Monitoramento de ambiente com detecção de movimento e gravação local">
+	<link rel="icon" type="image/x-icon" href="assets/icon.svg">
+	<title>WebCam Security</title>
 
-  <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="css/style.css">
+	<link rel="manifest" href="manifest.json">
+	<link rel="stylesheet" href="css/style.css">
 </head>
 
 <body>
-  <main class="container">
+	<main class="container">
 
-    <header class="topbar">
-      <div>
-        <span class="eyebrow">MONITORAMENTO LOCAL</span>
-        <h1>WebCam Security</h1>
-      </div>
-      <span id="monitorBadge" class="pill">Desligado</span>
-    </header>
+		<header class="topbar">
+			<div>
+				<span class="eyebrow">MONITORAMENTO LOCAL</span>
+				<h1>WebCam Security</h1>
+			</div>
+			<span id="monitorBadge" class="pill">Desligado</span>
+		</header>
 
-    <button id="installButton" class="secondary install-button" hidden>
-      📲 Instalar aplicativo
-    </button>
+		<button id="installButton" class="secondary install-button" hidden>
+			📲 Instalar aplicativo
+		</button>
 
-    <section class="panel">
-      <div class="section-heading">
-        <h2>Monitoramento</h2>
-      </div>
+		<section class="panel">
+			<div class="section-heading">
+				<h2>Monitoramento</h2>
+			</div>
 
-      <div class="preview-wrap">
-        <div class="camera-selector">
-          <label for="cameraSelect">Selecionar câmera:</label>
-          <select id="cameraSelect">
-            <option value="">Câmera padrão</option>
-          </select>
-        </div>
-        <video id="preview" autoplay muted playsinline></video>
+			<div class="preview-wrap">
+				<div class="camera-selector">
+					<label for="cameraSelect">Selecionar câmera:</label>
+					<select id="cameraSelect">
+						<option value="">Câmera padrão</option>
+					</select>
+				</div>
+				<video id="preview" autoplay muted playsinline></video>
 
-        <div id="placeholder" class="placeholder">
-          <span class="camera-icon">📷</span>
-          <strong>Câmera desligada</strong>
-          <small>Inicie o monitoramento para ativar a câmera.</small>
-        </div>
+				<div id="placeholder" class="placeholder">
+					<span class="camera-icon">📷</span>
+					<strong>Câmera desligada</strong>
+					<small>Inicie o monitoramento para ativar a câmera.</small>
+				</div>
 
-        <div id="motionIndicator" class="motion-indicator">
-          MOVIMENTO DETECTADO
-        </div>
-      </div>
+				<div id="motionIndicator" class="motion-indicator">
+					MOVIMENTO DETECTADO
+				</div>
+			</div>
 
-      <div class="stats">
-        <div>
-          <small>Estado da câmera</small>
-          <strong id="cameraStatus">Desligada</strong>
-        </div>
+			<div class="stats">
+				<div>
+					<small>Estado da câmera</small>
+					<strong id="cameraStatus">Desligada</strong>
+				</div>
 
-        <div>
-          <small>Detecção</small>
-          <strong id="motionStatus">Inativa</strong>
-        </div>
+				<div>
+					<small>Detecção</small>
+					<strong id="motionStatus">Inativa</strong>
+				</div>
 
-        <div>
-          <small>Gravação</small>
-          <strong id="recordingStatus">Parada</strong>
-        </div>
-      </div>
+				<div>
+					<small>Gravação</small>
+					<strong id="recordingStatus">Parada</strong>
+				</div>
+			</div>
 
-      <div class="controls">
-        <button id="startButton" class="primary">
-          Iniciar monitoramento
-        </button>
+			<div class="controls">
+				<button id="startButton" class="primary">
+					Iniciar monitoramento
+				</button>
 
-        <button id="stopButton" class="secondary" disabled>
-          Parar
-        </button>
-      </div>
+				<button id="stopButton" class="secondary" disabled>
+					Parar
+				</button>
+			</div>
 
-      <p class="hint">
-        A gravação começa automaticamente quando houver movimento
-        e termina após 3 segundos sem movimento. Os vídeos incluem áudio.
-        Não existe pré-gravação.
-      </p>
-    </section>
+			<p class="hint">
+				A gravação começa automaticamente quando houver movimento
+				e termina após 3 segundos sem movimento. Os vídeos incluem áudio.
+				Não existe pré-gravação.
+			</p>
+		</section>
 
-    <section class="panel">
-      <div class="section-heading">
-        <h2>Armazenamento local</h2>
-        <span class="pill">Limite: 10 GB</span>
-      </div>
+		<section class="panel">
+			<div class="section-heading">
+				<h2>Armazenamento local</h2>
+				<span class="pill">Limite: 10 GB</span>
+			</div>
 
-      <div class="storage-bar">
-        <div id="storageBarFill" class="storage-bar-fill"></div>
-      </div>
+			<div class="storage-bar">
+				<div id="storageBarFill" class="storage-bar-fill"></div>
+			</div>
 
-      <div class="storage-numbers">
-        <strong id="storageUsed">0 MB utilizados</strong>
-        <span id="storagePercent">0%</span>
-      </div>
+			<div class="storage-numbers">
+				<strong id="storageUsed">0 MB utilizados</strong>
+				<span id="storagePercent">0%</span>
+			</div>
 
-      <p id="storageStatus">
-        Preparando armazenamento local...
-      </p>
+			<p id="storageStatus">
+				Preparando armazenamento local...
+			</p>
 
-      <p id="persistenceStatus" class="hint">
-        A persistência do armazenamento será solicitada ao iniciar o monitoramento.
-      </p>
+			<p id="persistenceStatus" class="hint">
+				A persistência do armazenamento será solicitada ao iniciar o monitoramento.
+			</p>
 
-      <p class="hint">
-        Ao atingir o limite, o aplicativo deverá excluir as gravações
-        mais antigas para liberar espaço para novas gravações.
-      </p>
-    </section>
+			<p class="hint">
+				Ao atingir o limite, o aplicativo deverá excluir as gravações
+				mais antigas para liberar espaço para novas gravações.
+			</p>
+		</section>
 
-    <section class="panel">
-      <div class="section-heading">
-        <h2>Biblioteca de gravações</h2>
+		<section class="panel">
+			<div class="section-heading">
+				<h2>Biblioteca de gravações</h2>
 
-        <div class="controls">
-          <button id="downloadAllButton" class="secondary">
-            Baixar todas
-          </button>
+				<div class="controls">
+					<button id="downloadAllButton" class="secondary">
+						Baixar todas
+					</button>
 
-          <button id="refreshButton" class="small-button">
-            Atualizar
-          </button>
-        </div>
-      </div>
+					<button id="refreshButton" class="small-button">
+						Atualizar
+					</button>
+				</div>
+			</div>
 
-      <p id="recordingsCount">Nenhuma gravação encontrada.</p>
+			<p id="recordingsCount">Nenhuma gravação encontrada.</p>
 
-      <ul id="recordingsList" class="recordings">
-        <li class="empty">Nenhuma gravação salva.</li>
-      </ul>
-    </section>
+			<ul id="recordingsList" class="recordings">
+				<li class="empty">Nenhuma gravação salva.</li>
+			</ul>
+		</section>
 
-    <section class="panel">
-      <h2>Configurações do monitoramento</h2>
+		<section class="panel">
+			<h2>Configurações do monitoramento</h2>
 
-      <div class="settings-grid">
-        <div>
-          <small>Resolução</small>
-          <strong>640 × 480</strong>
-        </div>
+			<div class="settings-grid">
+				<div>
+					<small>Resolução</small>
+					<strong>640 × 480</strong>
+				</div>
 
-        <div>
-          <small>Áudio</small>
-          <strong>Ativado</strong>
-        </div>
+				<div>
+					<small>Áudio</small>
+					<strong>Ativado</strong>
+				</div>
 
-        <div>
-          <small>Pré-gravação</small>
-          <strong>Desativada</strong>
-        </div>
+				<div>
+					<small>Pré-gravação</small>
+					<strong>Desativada</strong>
+				</div>
 
-        <div>
-          <small>Encerramento</small>
-          <strong>3 segundos sem movimento</strong>
-        </div>
+				<div>
+					<small>Encerramento</small>
+					<strong>3 segundos sem movimento</strong>
+				</div>
 
-        <div>
-          <small>Armazenamento</small>
-          <strong>Até 10 GB</strong>
-        </div>
+				<div>
+					<small>Armazenamento</small>
+					<strong>Até 10 GB</strong>
+				</div>
 
-        <div>
-          <small>Gerenciamento</small>
-          <strong>Exclusão das gravações mais antigas</strong>
-        </div>
+				<div>
+					<small>Gerenciamento</small>
+					<strong>Exclusão das gravações mais antigas</strong>
+				</div>
 
-        <div>
-          <small>Data e horário</small>
-          <strong>Exibição com segundos</strong>
-        </div>
-      </div>
+				<div>
+					<small>Data e horário</small>
+					<strong>Exibição com segundos</strong>
+				</div>
+			</div>
 
-      <p class="hint">
-        As gravações ficam armazenadas localmente no navegador deste
-        dispositivo. Nenhum vídeo é enviado para a nuvem.
-      </p>
-    </section>
+			<p class="hint">
+				As gravações ficam armazenadas localmente no navegador deste
+				dispositivo. Nenhum vídeo é enviado para a nuvem.
+			</p>
+		</section>
 
-    <footer>
-      WebCam Security — Monitoramento local
-    </footer>
+		<footer>
+			WebCam Security — Monitoramento local
+		</footer>
 
-  </main>
+	</main>
 
-  <script src="js/config.js"></script>
-  <script src="js/state.js"></script>
-  <script src="js/database.js"></script>
-  <script src="js/storage.js"></script>
-  <script src="js/recordings.js"></script>
-  <script src="js/camera.js"></script>
-  <script src="js/motion.js"></script>
-  <script src="js/monitoring.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/pwa.js"></script>
+	<script src="js/config.js"></script>
+	<script src="js/state.js"></script>
+	<script src="js/database.js"></script>
+	<script src="js/storage.js"></script>
+	<script src="js/recordings.js"></script>
+	<script src="js/camera.js"></script>
+	<script src="js/motion.js"></script>
+	<script src="js/monitoring.js"></script>
+	<script src="js/ui.js"></script>
+	<script src="js/pwa.js"></script>
 </body>
 
 </html>
