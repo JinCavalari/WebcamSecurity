@@ -60,5 +60,3 @@ canvas.height = 120;
 // Canvas utilizado tanto no preview quanto na gravação.
 const outputCanvas = document.createElement("canvas");
 const outputContext = outputCanvas.getContext("2d");
-
-let outputAnimationFrame = null;

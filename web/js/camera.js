@@ -1,3 +1,4 @@
+
 "use strict";
 
 /* =========================================
@@ -24,21 +25,37 @@ function configureOutputCanvas() {
 
 	outputContext.imageSmoothingEnabled = true;
 	outputContext.imageSmoothingQuality = "medium";
+
+	// Adapta o contêiner à orientação real da câmera.
+	const previewWrap = video.closest(".preview-wrap");
+
+	if (previewWrap) {
+		previewWrap.style.aspectRatio =
+			`${outputCanvas.width} / ${outputCanvas.height}`;
+	}
 }
 
 /* =========================================
    MARCAÇÃO DE DATA E HORA
 ========================================= */
 
+let cachedTimestamp = "";
+let lastTimestampUpdate = 0;
+
 function drawTimestamp() {
-	const now = new Date();
+	const now = Date.now();
 
-	const date = now.toLocaleDateString("pt-BR");
-	const time = now.toLocaleTimeString("pt-BR", {
-		hour12: false
-	});
+	if (now - lastTimestampUpdate >= 1000) {
+		const date = new Date();
 
-	const text = `${date} ${time}`;
+		cachedTimestamp =
+			date.toLocaleDateString("pt-BR") + " " +
+			date.toLocaleTimeString("pt-BR", {
+				hour12: false
+			});
+
+		lastTimestampUpdate = now;
+	}
 
 	const fontSize = Math.max(
 		16,
@@ -47,13 +64,11 @@ function drawTimestamp() {
 
 	outputContext.font = `bold ${fontSize}px Arial`;
 
-	const textWidth = outputContext.measureText(text).width;
+	const textWidth =
+		outputContext.measureText(cachedTimestamp).width;
 
 	const padding = Math.round(fontSize * 0.5);
 	const boxHeight = fontSize + padding * 2;
-
-	const x = padding;
-	const y = outputCanvas.height - padding;
 
 	outputContext.fillStyle = "rgba(0, 0, 0, 0.65)";
 
@@ -67,15 +82,18 @@ function drawTimestamp() {
 	outputContext.fillStyle = "#ffffff";
 
 	outputContext.fillText(
-		text,
-		x + padding,
-		y - padding
+		cachedTimestamp,
+		padding * 2,
+		outputCanvas.height - padding * 2
 	);
 }
 
 /* =========================================
    ATUALIZAÇÃO DO CANVAS
+   LIMITADA À FREQUÊNCIA DE GRAVAÇÃO
 ========================================= */
+
+let outputInterval = null;
 
 function drawOutputFrame() {
 	if (
@@ -84,9 +102,6 @@ function drawOutputFrame() {
 		!outputCanvas.width ||
 		!outputCanvas.height
 	) {
-		outputAnimationFrame =
-			requestAnimationFrame(drawOutputFrame);
-
 		return;
 	}
 
@@ -107,9 +122,6 @@ function drawOutputFrame() {
 			error
 		);
 	}
-
-	outputAnimationFrame =
-		requestAnimationFrame(drawOutputFrame);
 }
 
 /* =========================================
@@ -117,7 +129,8 @@ function drawOutputFrame() {
 ========================================= */
 
 function createRecordingStream() {
-	const videoStream = outputCanvas.captureStream(OUTPUT_FPS);
+	const videoStream =
+		outputCanvas.captureStream(OUTPUT_FPS);
 
 	const tracks = [
 		...videoStream.getVideoTracks(),
@@ -250,11 +263,20 @@ async function startCamera() {
 
 		configureOutputCanvas();
 
-		// Inicia o desenho do canvas.
-		drawOutputFrame();
+		cachedTimestamp = "";
+		lastTimestampUpdate = 0;
 
-		// O preview recebe o próprio canvas de saída.
-		previewStream = outputCanvas.captureStream(OUTPUT_FPS);
+		if (outputInterval === null) {
+			drawOutputFrame();
+
+			outputInterval = setInterval(
+				drawOutputFrame,
+				100
+			);
+		}
+
+		previewStream =
+			outputCanvas.captureStream(OUTPUT_FPS);
 
 		video.srcObject = previewStream;
 		video.muted = true;
@@ -286,9 +308,9 @@ async function startCamera() {
 ========================================= */
 
 function stopCamera() {
-	if (outputAnimationFrame !== null) {
-		cancelAnimationFrame(outputAnimationFrame);
-		outputAnimationFrame = null;
+	if (outputInterval !== null) {
+		clearInterval(outputInterval);
+		outputInterval = null;
 	}
 
 	if (previewStream) {

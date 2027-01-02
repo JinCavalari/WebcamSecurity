@@ -1,145 +1,162 @@
+
 "use strict";
 
 /* =========================================
    DETECÇÃO DE MOVIMENTO
 ========================================= */
 
+let currentGrayFrame = null;
+
 function detectMotion() {
-   if (!monitoring || !mediaStream) {
-      return;
-   }
+    if (!monitoring || !mediaStream) {
+        return;
+    }
 
-   if (cameraVideo.readyState < 2) {
-      return;
-   }
+    if (cameraVideo.readyState < 2) {
+        return;
+    }
 
-   try {
-      canvasContext.drawImage(
-         cameraVideo,
-         0,
-         0,
-         canvas.width,
-         canvas.height
-      );
+    try {
+        canvasContext.drawImage(
+            cameraVideo,
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
 
-      const frame = canvasContext.getImageData(
-         0,
-         0,
-         canvas.width,
-         canvas.height
-      ).data;
+        const frame = canvasContext.getImageData(
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        ).data;
 
-      const gray = new Uint8Array(
-         canvas.width * canvas.height
-      );
+        const pixelCount =
+            canvas.width * canvas.height;
 
-      for (
-         let i = 0, p = 0;
-         i < frame.length;
-         i += 4, p++
-      ) {
-         gray[p] =
-            frame[i] * 0.299 +
-            frame[i + 1] * 0.587 +
-            frame[i + 2] * 0.114;
-      }
+        if (
+            !currentGrayFrame ||
+            currentGrayFrame.length !== pixelCount
+        ) {
+            currentGrayFrame =
+                new Uint8Array(pixelCount);
+        }
 
-      if (!previousFrame) {
-         previousFrame = gray;
-         return;
-      }
+        // Conversão para escala de cinza.
+        // Buffer reutilizado para evitar alocações contínuas.
+        for (
+            let i = 0, p = 0;
+            i < frame.length;
+            i += 4, p++
+        ) {
+            currentGrayFrame[p] = (
+                frame[i] * 77 +
+                frame[i + 1] * 150 +
+                frame[i + 2] * 29
+            ) >> 8;
+        }
 
-      let difference = 0;
-      let changedPixels = 0;
+        if (!previousFrame) {
+            previousFrame =
+                new Uint8Array(currentGrayFrame);
 
-      for (let i = 0; i < gray.length; i++) {
-         const delta = Math.abs(
-            gray[i] - previousFrame[i]
-         );
+            return;
+        }
 
-         difference += delta;
+        let difference = 0;
+        let changedPixels = 0;
 
-         if (delta > CHANGED_PIXEL_THRESHOLD) {
-            changedPixels++;
-         }
-      }
+        for (let i = 0; i < pixelCount; i++) {
+            const delta = Math.abs(
+                currentGrayFrame[i] - previousFrame[i]
+            );
 
-      previousFrame = gray;
+            difference += delta;
 
-      const averageDifference =
-         difference / gray.length;
+            if (delta > CHANGED_PIXEL_THRESHOLD) {
+                changedPixels++;
+            }
+        }
 
-      const changedPercentage =
-         (changedPixels / gray.length) * 100;
+        previousFrame.set(currentGrayFrame);
 
-      const movementDetected =
-         averageDifference > MOTION_THRESHOLD &&
-         changedPercentage > CHANGED_PERCENTAGE_THRESHOLD;
+        const averageDifference =
+            difference / pixelCount;
 
-      latestMotionDetected = movementDetected;
+        const changedPercentage =
+            (changedPixels / pixelCount) * 100;
 
-      if (movementDetected) {
-         lastMotionAt = Date.now();
+        const movementDetected =
+            averageDifference > MOTION_THRESHOLD &&
+            changedPercentage > CHANGED_PERCENTAGE_THRESHOLD;
 
-         setMotionIndicator(true);
+        latestMotionDetected = movementDetected;
 
-         setStatus(
-            "motionStatus",
-            "Movimento detectado!"
-         );
+        if (movementDetected) {
+            lastMotionAt = Date.now();
 
-         if (!recording && !eventFinalizing) {
-            startRecording();
-         }
+            setMotionIndicator(true);
 
-         if (recording) {
             setStatus(
-               "recordingStatus",
-               "Gravando — movimento detectado."
-            );
-         }
-
-      } else {
-         setMotionIndicator(false);
-
-         if (recording) {
-            const inactiveSeconds =
-               (Date.now() - lastMotionAt) / 1000;
-
-            const remainingSeconds = Math.max(
-               0,
-               Math.ceil(
-                  INACTIVITY_SECONDS - inactiveSeconds
-               )
+                "motionStatus",
+                "Movimento detectado!"
             );
 
-            if (remainingSeconds > 0) {
-               setStatus(
-                  "recordingStatus",
-                  "Gravando — encerra em " +
-                  remainingSeconds +
-                  " segundo(s) sem movimento."
-               );
+            if (!recording && !eventFinalizing) {
+                startRecording();
             }
 
-            if (inactiveSeconds >= INACTIVITY_SECONDS) {
-               finishRecording();
+            if (recording) {
+                setStatus(
+                    "recordingStatus",
+                    "Gravando — movimento detectado."
+                );
             }
 
-         } else if (!eventFinalizing) {
-            setStatus(
-               "motionStatus",
-               "Monitorando ambiente."
-            );
+        } else {
+            setMotionIndicator(false);
 
-            setRecordingStatus(false);
-         }
-      }
+            if (recording) {
+                const inactiveSeconds =
+                    (Date.now() - lastMotionAt) / 1000;
 
-   } catch (error) {
-      console.error(
-         "Erro na detecção de movimento:",
-         error
-      );
-   }
+                const remainingSeconds = Math.max(
+                    0,
+                    Math.ceil(
+                        INACTIVITY_SECONDS - inactiveSeconds
+                    )
+                );
+
+                if (remainingSeconds > 0) {
+                    setStatus(
+                        "recordingStatus",
+                        "Gravando — encerra em " +
+                        remainingSeconds +
+                        " segundo(s) sem movimento."
+                    );
+                }
+
+                if (
+                    inactiveSeconds >= INACTIVITY_SECONDS
+                ) {
+                    finishRecording();
+                }
+
+            } else if (!eventFinalizing) {
+                setStatus(
+                    "motionStatus",
+                    "Monitorando ambiente."
+                );
+
+                setRecordingStatus(false);
+            }
+        }
+
+    } catch (error) {
+        console.error(
+            "Erro na detecção de movimento:",
+            error
+        );
+    }
 }
