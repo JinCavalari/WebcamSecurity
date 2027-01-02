@@ -93,7 +93,6 @@ p {
 	position: relative;
 	background: #080d15;
 	border-radius: 12px;
-	overflow: hidden;
 	display: grid;
 	place-items: center;
 }
